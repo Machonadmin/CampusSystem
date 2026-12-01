@@ -23,6 +23,8 @@ interface Slot {
   room: string | null
   class_group_id: string
   class_group_name: string
+  /** Уровень/семестр, внутри которого курс (кодеш: «רמה 1» › «רמב״ם»). */
+  parent_group_name?: string | null
   subject: string | null
   unit: string | null
   teachers: string[]
@@ -36,6 +38,12 @@ interface Unit { id: string; name: string; name_he?: string | null; name_en?: st
 
 const DAY_ORDER = [7, 1, 2, 3, 4, 5, 6] // Sun..Sat (Israel week)
 const hhmm = (t: string) => t.slice(0, 5)
+// Заголовок карточки — предмет; у курсов кодеша предмета нет, тогда — имя
+// самого курса (решение владельца 2026-12-01: не «ללא מקצוע»). Строка ниже —
+// группа (если она не ушла в заголовок) и уровень, внутри которого курс.
+const cardTitle = (s: Slot, noSubject: string) => s.subject || s.class_group_name || noSubject
+const cardSubtitle = (s: Slot) => [s.subject ? s.class_group_name : null, s.parent_group_name]
+  .filter(Boolean).join(' · ')
 // Кодеш-время, ожидающее אישור מנהל — золото модуля «еврейство».
 const cardBtn: React.CSSProperties = {
   padding: '3px 8px', fontSize: 11, color: 'var(--text)',
@@ -218,9 +226,9 @@ export default function TimetablePage() {
   const renderBody = (s: Slot) => (
     <>
       <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', marginTop: 2 }}>
-        {s.subject || t('no_subject', 'ללא מקצוע')}
+        {cardTitle(s, t('no_subject', 'ללא מקצוע'))}
       </div>
-      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 1 }}>{s.class_group_name}</div>
+      {cardSubtitle(s) && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 1 }}>{cardSubtitle(s)}</div>}
       <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
         {s.teachers.length > 0 && <span>{s.teachers.join(', ')}</span>}
         {s.room && <span>{s.teachers.length ? ' · ' : ''}{t('room')} {s.room}</span>}
@@ -418,10 +426,10 @@ export default function TimetablePage() {
                           boxShadow: bad ? '0 0 0 3px var(--danger-tint)' : 'var(--shadow)',
                         }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                            <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text)' }}>{s.subject || t('no_subject', 'ללא מקצוע')}</span>
+                            <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text)' }}>{cardTitle(s, t('no_subject', 'ללא מקצוע'))}</span>
                             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-faint)', whiteSpace: 'nowrap' }}>–{hhmm(s.end_time)}</span>
                           </div>
-                          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{s.class_group_name}</div>
+                          {cardSubtitle(s) && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{cardSubtitle(s)}</div>}
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 5, fontSize: 11.5, color: 'var(--text-muted)' }}>
                             {s.teachers.length > 0 && (
                               <span style={{ background: 'var(--surface-2)', padding: '2px 7px', borderRadius: 6 }}>{s.teachers.join(', ')}</span>

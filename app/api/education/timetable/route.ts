@@ -140,6 +140,29 @@ export async function GET(request: NextRequest) {
       const { data: subs } = await sb.from('subjects').select('id, name').in('id', slotSubjectIds)
       for (const r of (subs ?? []) as Array<{ id: string; name: string }>) slotSubjectNameById.set(r.id, r.name)
     }
+    // Уровень/семестр, внутри которого курс (кодеш: «רמה 1» › «רמב״ם»): у курсов
+    // кодеша нет предмета, и карточка показывает имя курса, а уровень — строкой
+    // ниже. Отдельным запросом — деплой-безопасно (нет колонки → без уровня).
+    const parentNameByGroup = new Map<string, string>()
+    {
+      const { data: pr, error: prErr } = await sb.from('class_groups').select('id, parent_semester_id').in('id', groupIds)
+      if (!prErr) {
+        const links = ((pr ?? []) as Array<{ id: string; parent_semester_id: string | null }>).filter(r => r.parent_semester_id)
+        const parentIds = [...new Set(links.map(r => r.parent_semester_id as string))]
+        const nameById = new Map<string, string>()
+        for (const id of parentIds) { const g = groupById.get(id); if (g) nameById.set(id, g.name) }
+        const missingParents = parentIds.filter(id => !nameById.has(id))
+        if (missingParents.length > 0) {
+          const { data: pn } = await sb.from('class_groups').select('id, name').in('id', missingParents)
+          for (const r of (pn ?? []) as Array<{ id: string; name: string }>) nameById.set(r.id, r.name)
+        }
+        for (const r of links) {
+          const name = nameById.get(r.parent_semester_id as string)
+          if (name) parentNameByGroup.set(r.id, name)
+        }
+      }
+    }
+
     const slotTeacherIds = [...new Set(slots.map(s => s.teacher_id).filter(Boolean) as string[])]
     if (slotTeacherIds.length > 0) {
       const missing = slotTeacherIds.filter(id => !teacherNameById.has(id))
@@ -174,6 +197,7 @@ export async function GET(request: NextRequest) {
         room: s.room,
         class_group_id: s.class_group_id,
         class_group_name: g?.name ?? '',
+        parent_group_name: parentNameByGroup.get(s.class_group_id) ?? null,
         // Имя поля не меняется: это по-прежнему «предмет этого урока», просто
         // теперь у слота может быть свой, а группа — запасной вариант.
         subject: (s.subject_id ? slotSubjectNameById.get(s.subject_id) : undefined) ?? g?.subject?.name ?? null,

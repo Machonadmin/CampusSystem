@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { apiError, serverT } from '@/lib/i18n/api-errors'
 import { createServerClient } from '@/lib/supabase/server'
 import { requireEducationPrivilege } from '@/lib/education/permissions'
-import { getSlotAccess } from '@/lib/education/lesson-access'
+import { getClassGroupTarget, getSlotAccess } from '@/lib/education/lesson-access'
 import { detectSlotConflicts } from '@/lib/education/slot-conflict-check'
 import { collidesWithKodesh } from '@/lib/education/kodesh-schedule'
 import { KODESH_DEPT_ID } from '@/lib/education/kodesh-exceptions'
@@ -11,6 +11,8 @@ import type { ScheduleSlotUpdate } from '@/types/database'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { parseOptionalUuid } from '@/lib/education/slot-fields'
 import { errorResponse } from '@/lib/api/handler'
+import { moveSlotFutureLessons } from '@/lib/education/slot-move'
+import { todayISO } from '@/lib/dates'
 
 /**
  * Уведомляет преподавателей и учениц группы о переносе кабинета урока.
@@ -67,8 +69,12 @@ function timeToSeconds(t: string): number | null {
 /**
  * PATCH /api/education/schedule/slots/[slotId]
  * Правка слота. Право: set_lesson_topics в контексте группы слота.
- * Разрешено менять: day_of_week, start_time, end_time, room.
- * Не трогает уже сгенерированные уроки.
+ * Разрешено менять: day_of_week, start_time, end_time, room, room_id/building_id,
+ * subject_id, teacher_id и class_group_id (перенос в другую группу — тогда право
+ * нужно и на новую группу).
+ * Уже сгенерированные уроки не трогает — кроме переноса в другую группу без
+ * смены дня/времени: тогда будущие нетронутые уроки слота переезжают вместе с
+ * ним (lib/education/slot-move.ts), чтобы не было двойных уроков.
  */
 export async function PATCH(request: NextRequest, props: { params: Promise<{ slotId: string }> }) {
   const params = await props.params
@@ -82,6 +88,7 @@ export async function PATCH(request: NextRequest, props: { params: Promise<{ slo
       building_id?: string | null
       subject_id?: string | null
       teacher_id?: string | null
+      class_group_id?: string | null
     }
 
     const sb = createServerClient()
@@ -91,7 +98,27 @@ export async function PATCH(request: NextRequest, props: { params: Promise<{ slo
 
     const session = await requireEducationPrivilege('set_lesson_topics', access.target)
 
-    const update: ScheduleSlotUpdate = {}
+    // class_group_id нет в ScheduleSlotUpdate (обычно слот не переезжает) —
+    // здесь он разрешён явно, только через проверку права на новую группу ниже.
+    const update: ScheduleSlotUpdate & { class_group_id?: string } = {}
+
+    // Перенос в другую группу: урок кодеша, привязанный к уровню целиком,
+    // переносят в курс этого уровня (решение владельца 2026-12-01). Право
+    // set_lesson_topics нужно и на старую группу (проверено выше), и на новую.
+    const newGroup = parseOptionalUuid(body.class_group_id)
+    if (!newGroup.ok) return apiError('invalid_id', 400)
+    const moveTo = newGroup.provided && newGroup.value && newGroup.value !== access.slot.class_group_id
+      ? newGroup.value
+      : null
+    let effTarget = access.target
+    if (moveTo) {
+      const newTarget = await getClassGroupTarget(sb, moveTo)
+      if (!newTarget) return apiError('group_not_found', 404)
+      await requireEducationPrivilege('set_lesson_topics', newTarget)
+      effTarget = newTarget
+      update.class_group_id = moveTo
+    }
+    const effGroupId = moveTo ?? access.slot.class_group_id
 
     if (body.day_of_week !== undefined) {
       const dow = Number(body.day_of_week)
@@ -146,7 +173,7 @@ export async function PATCH(request: NextRequest, props: { params: Promise<{ slo
       let conflicts: Awaited<ReturnType<typeof detectSlotConflicts>> = []
       try {
         conflicts = await detectSlotConflicts(sb, {
-          classGroupId: access.slot.class_group_id, dayOfWeek: effDow,
+          classGroupId: effGroupId, dayOfWeek: effDow,
           startSec: effStart, endSec: effEnd, room: effRoom, roomId: body.room_id ?? null,
           // Преподаватель ПОСЛЕ правки: присланный, иначе уже сохранённый.
           teacherId: teacherId.provided
@@ -202,10 +229,10 @@ export async function PATCH(request: NextRequest, props: { params: Promise<{ slo
     // Не-מנהל כללי, попавший в зарезервированное окно → 'pending'; иначе (или
     // вне кодеш-времени) → 'active'. Деплой-безопасно (колонки может не быть).
     let pending = false
-    if (update.day_of_week !== undefined || update.start_time !== undefined || update.end_time !== undefined) {
+    if (moveTo || update.day_of_week !== undefined || update.start_time !== undefined || update.end_time !== undefined) {
       const effStartStr = update.start_time ?? access.slot.start_time
       const effEndStr = update.end_time ?? access.slot.end_time
-      const inKodesh = (access.target as { department_id?: string }).department_id !== KODESH_DEPT_ID
+      const inKodesh = (effTarget as { department_id?: string }).department_id !== KODESH_DEPT_ID
         && collidesWithKodesh(effDow, effStartStr, effEndStr)
       const newStatus = inKodesh && !session.roles.includes('superadmin') ? 'pending' : 'active'
       const patch: Record<string, unknown> = { approval_status: newStatus }
@@ -215,11 +242,23 @@ export async function PATCH(request: NextRequest, props: { params: Promise<{ slo
       if (!apErr && newStatus === 'pending') pending = true
     }
 
+    // Перенос в другую группу без смены дня/времени: будущие нетронутые уроки
+    // слота переезжают с ним. Если слот ушёл на утверждение — не переносим:
+    // уроки появятся только после אישור, как у любого нового слота. При смене
+    // дня/времени старые уроки остаются как были (то же, что и без переноса).
+    if (moveTo && !pending
+      && effDow === access.slot.day_of_week
+      && effStart === timeToSeconds(access.slot.start_time)) {
+      try {
+        await moveSlotFutureLessons(sb, access.slot, moveTo, todayISO())
+      } catch { /* best-effort: слот уже перенесён */ }
+    }
+
     // Перенос кабинета (текст комнаты изменился на непустой) → уведомляем всех
     // משובצים (преподаватели + ученицы) — решение владельца «התראה».
     let notified = 0
     if (effRoom && effRoom !== oldRoom) {
-      try { notified = await notifyRoomMove(sb, access.slot.class_group_id, effRoom) } catch { /* best-effort */ }
+      try { notified = await notifyRoomMove(sb, effGroupId, effRoom) } catch { /* best-effort */ }
     }
 
     return NextResponse.json({

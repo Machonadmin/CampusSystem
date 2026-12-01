@@ -293,6 +293,9 @@ export default function SlotFormModal({
         payload.building_id = buildingId || null
         payload.room_id = roomId || null
       }
+      // Группу сменили в окне правки — переносим урок в неё (раньше смена
+      // молча не сохранялась: PATCH её не принимал).
+      if (slot && classGroupId !== slot.class_group_id) payload.class_group_id = classGroupId
       const resp = slot
         ? await fetch(`/api/education/schedule/slots/${slot.id}`, {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
