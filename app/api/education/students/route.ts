@@ -34,6 +34,10 @@ export async function GET(request: NextRequest) {
     .split(',').map(s => s.trim()).filter(Boolean)
   const allowed = requested.filter(s => STUDENT_LIFECYCLE.includes(s))
   url.searchParams.set('status', (allowed.length > 0 ? allowed : STUDENT_LIFECYCLE).join(','))
+  // Закрытый תיק («סגירת תיק לימודים», closed_at) в списке студенток не показываем:
+  // окно закрытия обещает «התלמידה לא תופיע יותר ברשימה». Без этого фильтра
+  // закрытая студентка оставалась в списке, и повторное закрытие падало с 409.
+  url.searchParams.set('open_only', '1')
 
   const resp = await journeysGET(new NextRequest(url))
   const data = await resp.json().catch(() => ({}))

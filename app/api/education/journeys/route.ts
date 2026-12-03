@@ -75,6 +75,8 @@ const JOURNEY_SELECT = `
  *   ?search=...          — app-side filter по persons.full_name/hebrew/email/phones
  *   ?with_stages=1       — добавить active_stages_with_tasks (активные подэтапы
  *                          процессов + открытые задачи; колонка в списке «Приём»)
+ *   ?open_only=1         — только открытые תיקים (closed_at IS NULL): закрытый
+ *                          «סגירת תיק לימודים» תיק не показывается в списках
  *
  * Право: view_students (упрощение шага 2A — единое право на любой статус).
  */
@@ -110,6 +112,7 @@ export async function GET(request: NextRequest) {
     const trackFilter = params.get('track_id')
     const yearLevelRaw = params.get('year_level')
     const yearLevelFilter = yearLevelRaw && Number.isFinite(Number(yearLevelRaw)) ? Number(yearLevelRaw) : null
+    const openOnly = params.get('open_only') === '1'
 
     // Маршрут хранится в journey_study_tracks. С миграции 20260903100200 строк
     // может быть НЕСКОЛЬКО на journey (primary + additional), поэтому фильтр по
@@ -169,6 +172,7 @@ export async function GET(request: NextRequest) {
           : qb.eq('desired_department_id', deptFilter)
       }
       if (mainGroupId) qb = qb.eq('main_group_id', mainGroupId)
+      if (openOnly) qb = qb.is('closed_at', null)
       if (yearLevelFilter != null) qb = qb.eq('year_level', yearLevelFilter)
       if (trackJourneyIds) qb = qb.in('id', trackJourneyIds)
       if (ownJourneyIds) qb = qb.in('id', ownJourneyIds)
