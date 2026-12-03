@@ -78,7 +78,7 @@ export default function StudiesDashboard({ onOpenStudents }: { onOpenStudents?: 
     async function load() {
       const dow = todayIsoDow()
       const [studentsRes, timetableRes, pendingRes, atRiskRes, stalledRes, accessRes] = await Promise.allSettled([
-        fetch('/api/education/journeys?status=student'),
+        fetch('/api/education/journeys?status=student&open_only=1'),
         fetch('/api/education/timetable'),
         fetch('/api/education/track-assignment'),
         fetch('/api/education/at-risk'),

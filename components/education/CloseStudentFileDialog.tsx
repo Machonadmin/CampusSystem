@@ -66,8 +66,10 @@ export default function CloseStudentFileDialog({ journeyId, name, status, onClos
         })
       }
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        setError((data as { error?: string }).error
+        const data = await res.json().catch(() => ({})) as { error?: string; code?: string }
+        // תיק уже закрыт (например, закрыли в другой вкладке) — цель достигнута.
+        if (choice === 'close' && data.code === 'journey_already_closed') { onDone(); return }
+        setError(data.error
           ?? (choice === 'close' ? tStudents('expel_failed') : tLife('error_generic')))
         return
       }
