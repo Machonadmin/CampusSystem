@@ -5,6 +5,8 @@ import { requireEducationPrivilege } from '@/lib/education/permissions'
 import { getAssessmentAccess, getEnrolledJourneyIds } from '@/lib/education/lesson-access'
 import type { GradeInsert } from '@/types/database'
 import { errorResponse } from '@/lib/api/handler'
+import { isApiKeySession } from '@/lib/auth/jwt'
+import { existingJourneyRows } from '@/lib/api-keys/no-overwrite'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { compareNames } from '@/lib/persons/name'
 
@@ -175,6 +177,15 @@ export async function POST(request: NextRequest, props: { params: Promise<{ id: 
       .filter(id => !enrolledIds.has(id))
     if (notEnrolled.length > 0) {
       return apiErrorWith('not_enrolled_in_assessment_group', 400, { ids: notEnrolled.join(', ') })
+    }
+
+    // «גשר»: ключ только добавляет — уже выставленную оценку не перезаписывает.
+    if (isApiKeySession(session)) {
+      const existing = await existingJourneyRows(
+        sb as never, 'grades', 'assessment_id', params.id, entries.map(e => e.journey_id!))
+      if (existing.length > 0) {
+        return apiErrorWith('api_key_cannot_overwrite', 409, { ids: existing.join(', ') })
+      }
     }
 
     const gradedAt = new Date().toISOString()

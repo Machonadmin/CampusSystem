@@ -3275,7 +3275,8 @@
       "roles": "Roles & Permissions",
       "reference_positions": "Positions Reference",
       "workflows": "Process Templates",
-      "audit": "Change log"
+      "audit": "Change log",
+      "api_keys": "Access keys"
     },
     "users": {
       "create_button": "Add User",
@@ -3675,6 +3676,43 @@
         "color": "Color",
         "node_id": "Topic"
       }
+    },
+    "api_keys": {
+      "title": "Access keys",
+      "desc": "A personal key to connect another program or Claude to the system with an employee's permissions",
+      "subtitle": "Connect another program to the system on behalf of an employee, with their permissions only",
+      "rules": "The key works on behalf of the chosen employee and sees only what that employee sees in the system. Deleting is never allowed. A read-only key only reads. A key with adding can also add attendance, grades, notes, communication records, absences and contacts, but cannot change a record that already exists. Every request is logged.",
+      "create_title": "New key",
+      "person": "Employee",
+      "choose_person": "Choose an employee…",
+      "label": "Key name",
+      "label_placeholder": "For example: the department's program",
+      "expires": "Valid until",
+      "can_write": "Allow adding data",
+      "can_write_hint": "Unchecked, the key only reads data.",
+      "create": "Create key",
+      "creating": "Creating…",
+      "new_key_title": "The new key",
+      "new_key_hint": "Copy the key now and give it to the employee. Once you close this, it cannot be shown again.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "done": "Done",
+      "empty": "No keys yet",
+      "status_active": "Active",
+      "status_revoked": "Revoked",
+      "status_expired": "Expired",
+      "kind_read": "Read only",
+      "kind_write": "Read and add",
+      "created_at": "Created",
+      "last_used": "Last used",
+      "never": "Not yet",
+      "revoke": "Revoke key",
+      "revoke_confirm": "Revoke the key \"{label}\" of {name}? It stops working immediately.",
+      "revoke_error": "Revoking the key failed",
+      "load_error": "Loading the keys failed",
+      "create_error": "Creating the key failed",
+      "err_person": "Choose an employee",
+      "err_label": "Enter a name for the key"
     }
   },
   "events": {
@@ -5538,7 +5576,16 @@
     "contacts_import_too_many": "Up to 2000 contacts per import",
     "semester_not_found": "Semester not found",
     "semester_tuition_not_set": "Tuition is not set for this semester",
-    "semester_already_charged": "This student already has an active charge for this semester"
+    "semester_already_charged": "This student already has an active charge for this semester",
+    "api_key_cannot_overwrite": "An access key can only add. A record already exists for: {ids}",
+    "api_key_invalid": "The access key is invalid or revoked",
+    "api_key_forbidden": "This action is not allowed with an access key",
+    "api_key_person_required": "Choose an employee",
+    "api_key_label_required": "Enter a name for the key",
+    "api_key_expiry_invalid": "The expiry date is invalid",
+    "api_key_person_no_account": "This employee has no active account",
+    "api_key_not_found": "The key was not found or is already revoked",
+    "api_key_unavailable": "Access keys are unavailable right now"
   },
   "workflow": {
     "error": "Error"

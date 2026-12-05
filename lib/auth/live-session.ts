@@ -50,7 +50,7 @@ type AnyClient = SupabaseClient<any, any, any>
 
 function cacheKey(s: SessionPayload): string {
   const valid = typeof s.iat === 'number' ? s.iat : 0
-  return [s.principal ?? 'staff', s.person_id, s.login_email, s.student_journey_id ?? '', s.imp_by ?? '', valid].join('|')
+  return [s.principal ?? 'staff', s.person_id, s.login_email, s.student_journey_id ?? '', s.imp_by ?? '', s.api_key_id ?? '', valid].join('|')
 }
 
 /** Сбросить кэш (после смены пароля/ролей в этом же инстансе, и в тестах). */
@@ -137,6 +137,19 @@ async function loadState(s: SessionPayload): Promise<LiveSessionState> {
   const account = await staffAccount(sb, s.person_id, s.login_email)
   if (!account || account.is_active !== true) return { valid: false }
   if (!issuedAfter(s.iat, account.sessions_valid_after as string | null | undefined)) return { valid: false }
+
+  if (s.api_key_id) {
+    // «גשר»: ключ всё ещё действует и принадлежит этому человеку; superadmin
+    // по ключу не действует (ключ не должен открывать всё учреждение).
+    const { data: key, error } = await sb.from('api_keys')
+      .select('person_id, revoked_at, expires_at').eq('id', s.api_key_id).maybeSingle()
+    if (error) throw error
+    const k = key as { person_id: string; revoked_at: string | null; expires_at: string | null } | null
+    if (!k || k.person_id !== s.person_id || k.revoked_at
+      || (k.expires_at && Date.parse(k.expires_at) <= Date.now())) return { valid: false }
+    return { valid: true, roles: (await loadRoles(sb, s.person_id)).filter(r => r !== 'superadmin') }
+  }
+
   return { valid: true, roles: await loadRoles(sb, s.person_id) }
 }
 
