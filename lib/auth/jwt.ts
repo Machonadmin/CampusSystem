@@ -21,6 +21,15 @@ export interface SessionPayload extends JosePayload {
   // например, тестовый вход для агентов Claude. Middleware блокирует любой
   // изменяющий вызов API так же, как в режиме «צפייה כמשתמש».
   read_only?: boolean
+  // «גשר»: сессия выписана middleware на ОДИН запрос по личному ключу API
+  // (api_keys.id). Такая сессия никогда не попадает в браузер. Ограничения
+  // ключа — lib/api-keys/policy.ts; superadmin в ней не действует.
+  api_key_id?: string
+}
+
+/** Запрос сделан личным ключом API («גשר»), а не из браузера. */
+export function isApiKeySession(session: Pick<SessionPayload, 'api_key_id'> | null | undefined): boolean {
+  return !!session?.api_key_id
 }
 
 /** Сессия, в которой запрещены любые изменения (имперсонация или read-only аккаунт). */
@@ -32,11 +41,14 @@ function getSecret(): Uint8Array {
   return new TextEncoder().encode(getJwtSecret())
 }
 
-export async function signToken(payload: Omit<SessionPayload, keyof JosePayload>): Promise<string> {
+export async function signToken(
+  payload: Omit<SessionPayload, keyof JosePayload>,
+  expiresIn: string = AUTH_CONFIG.jwtExpiresIn,
+): Promise<string> {
   return new SignJWT(payload)
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime(AUTH_CONFIG.jwtExpiresIn)
+    .setExpirationTime(expiresIn)
     .sign(getSecret())
 }
 
