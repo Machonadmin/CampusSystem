@@ -158,6 +158,19 @@ export const MODULES = [
   },
 
   {
+    // «חיבור ל-Claude» (07.12.2026): модуль прав ТОЛЬКО ради claude.connect —
+    // кто может подключить Claude к системе своим логином (OAuth, /api/mcp).
+    // Своего экрана нет.
+    code: 'claude', navKey: 'claude', href: null,
+    routeGuard: false, pageGates: false, pagePrivilege: null,
+    gateExceptionReason:
+      'Экрана нет: право claude.connect проверяют /oauth/authorize и /api/oauth/token ' +
+      '(lib/oauth/grant.ts) при входе и при каждом обновлении доступа.',
+    inAccessibleModules: false, hasColour: false, implemented: false,
+    inSidebar: false, isPrivilegeModule: true,
+  },
+
+  {
     code: 'feedback', navKey: 'feedback', href: '/dashboard/feedback',
     routeGuard: false, pageGates: false, pagePrivilege: null,
     gateExceptionReason:

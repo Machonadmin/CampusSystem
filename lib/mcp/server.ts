@@ -1,0 +1,113 @@
+import { MAX_RESULT_CHARS, MCP_TOOLS, ToolInputError, toolList, type McpTool } from './tools'
+
+/**
+ * «חיבור ל-Claude»: протокол MCP (JSON-RPC 2.0) поверх Streamable HTTP, только
+ * JSON-ответы, без потоков и без состояния между запросами. Чистая логика без
+ * Next: маршрут app/api/mcp/route.ts лишь передаёт сюда тело запроса.
+ */
+
+export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'] as const
+export const DEFAULT_PROTOCOL_VERSION = '2025-06-18'
+
+const INSTRUCTIONS =
+  'CampusSystem: the college management system. You act as the signed-in employee and see only what they see in the system. '
+  + 'You can read lessons, groups, students, attendance, grades and notes, and you can ADD attendance, grades, lesson notes and student evaluations. '
+  + 'Deleting is impossible, and an existing attendance mark or grade cannot be changed here: tell the employee to change it on the system screen. '
+  + 'Before adding anything, show the employee exactly what you are about to add and ask for confirmation.'
+
+export interface McpContext {
+  /** Ключ без права добавления: пишущие действия отклоняются. */
+  readOnly: boolean
+}
+
+type Id = string | number | null
+interface RpcRequest { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown }
+
+const ok = (id: Id, result: unknown) => ({ jsonrpc: '2.0' as const, id, result })
+const err = (id: Id, code: number, message: string) => ({ jsonrpc: '2.0' as const, id, error: { code, message } })
+
+function textResult(text: string, isError: boolean) {
+  const t = text.length > MAX_RESULT_CHARS
+    ? text.slice(0, MAX_RESULT_CHARS) + '\n…[truncated: the result is too long, ask for a narrower query]'
+    : text
+  return { content: [{ type: 'text', text: t }], isError }
+}
+
+async function callTool(params: unknown, ctx: McpContext, tools: readonly McpTool[]) {
+  const p = (params ?? {}) as { name?: unknown; arguments?: unknown }
+  const tool = typeof p.name === 'string' ? tools.find(t => t.name === p.name) : undefined
+  if (!tool) return null
+  if (tool.write && ctx.readOnly) {
+    return textResult('This access key is read-only: adding data is not allowed.', true)
+  }
+  const args = (p.arguments && typeof p.arguments === 'object' && !Array.isArray(p.arguments))
+    ? p.arguments as Record<string, unknown>
+    : {}
+  let res: Response
+  try {
+    res = await tool.run(args)
+  } catch (e) {
+    if (e instanceof ToolInputError) return textResult(`Invalid input: ${e.message}`, true)
+    throw e
+  }
+  const body = await res.text()
+  return textResult(body || `HTTP ${res.status}`, !res.ok)
+}
+
+/**
+ * Одно сообщение JSON-RPC. null — ответа нет (уведомление или ответ клиента).
+ */
+export async function handleMcpMessage(
+  msg: unknown, ctx: McpContext, tools: readonly McpTool[] = MCP_TOOLS,
+): Promise<ReturnType<typeof ok> | ReturnType<typeof err> | null> {
+  if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return err(null, -32600, 'Invalid Request')
+  const m = msg as RpcRequest
+  const hasId = 'id' in m && (typeof m.id === 'string' || typeof m.id === 'number')
+  // Уведомления (без id) и ответы клиента на наши запросы — без ответа.
+  if (!hasId) {
+    if (typeof m.method === 'string' || 'result' in m || 'error' in m) return null
+    return err(null, -32600, 'Invalid Request')
+  }
+  const id = m.id as string | number
+  if (m.jsonrpc !== '2.0' || typeof m.method !== 'string') return err(id, -32600, 'Invalid Request')
+
+  switch (m.method) {
+    case 'initialize': {
+      const requested = (m.params as { protocolVersion?: unknown } | undefined)?.protocolVersion
+      const protocolVersion = typeof requested === 'string' && (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
+        ? requested
+        : DEFAULT_PROTOCOL_VERSION
+      return ok(id, {
+        protocolVersion,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'campus-system', title: 'CampusSystem', version: '1.0.0' },
+        instructions: INSTRUCTIONS,
+      })
+    }
+    case 'ping':
+      return ok(id, {})
+    case 'tools/list':
+      return ok(id, { tools: toolList(tools) })
+    case 'tools/call': {
+      const result = await callTool(m.params, ctx, tools)
+      if (!result) return err(id, -32602, 'Unknown tool')
+      return ok(id, result)
+    }
+    default:
+      return err(id, -32601, 'Method not found')
+  }
+}
+
+/** Тело POST: одно сообщение или пакет. null — отвечать нечего (202). */
+export async function handleMcpBody(body: unknown, ctx: McpContext, tools: readonly McpTool[] = MCP_TOOLS) {
+  if (Array.isArray(body)) {
+    if (body.length === 0) return err(null, -32600, 'Invalid Request')
+    const out = []
+    for (const msg of body) {
+      const r = await handleMcpMessage(msg, ctx, tools)
+      if (r) out.push(r)
+    }
+    return out.length > 0 ? out : null
+  }
+  return handleMcpMessage(body, ctx, tools)
+}

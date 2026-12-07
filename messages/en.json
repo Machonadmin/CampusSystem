@@ -3681,7 +3681,7 @@
       "title": "Access keys",
       "desc": "A personal key to connect another program or Claude to the system with an employee's permissions",
       "subtitle": "Connect another program to the system on behalf of an employee, with their permissions only",
-      "rules": "The key works on behalf of the chosen employee and sees only what that employee sees in the system. Deleting is never allowed. A read-only key only reads. A key with adding can also add attendance, grades, notes, communication records, absences and contacts, but cannot change a record that already exists. Every request is logged.",
+      "rules": "The key works on behalf of the chosen employee and sees only what that employee sees in the system. Deleting is never allowed. A read-only key only reads. A key with adding can also add attendance, grades, notes, communication records, absences and contacts, but cannot change a record that already exists. Every request is logged. Employees' Claude connections (\"Connect to Claude\") are listed here too and can be revoked.",
       "create_title": "New key",
       "person": "Employee",
       "choose_person": "Choose an employee…",
@@ -3712,7 +3712,8 @@
       "load_error": "Loading the keys failed",
       "create_error": "Creating the key failed",
       "err_person": "Choose an employee",
-      "err_label": "Enter a name for the key"
+      "err_label": "Enter a name for the key",
+      "kind_claude": "Claude connection"
     }
   },
   "events": {
@@ -6477,5 +6478,19 @@
     "contacts_meetings": "Meetings and conversations",
     "contacts_no_meetings": "No meetings in the calendar yet",
     "contacts_book": "Book a meeting"
+  },
+  "oauth": {
+    "title": "Connect Claude to the system",
+    "intro": "Claude asks to connect to the system as {name}. After you approve, you can work with the data from the chat.",
+    "can_see": "Claude will see only what you see in the system.",
+    "can_add": "It can add attendance, grades and notes, and will always ask you before it does.",
+    "cannot": "It cannot delete or change records that already exist.",
+    "logged": "Every action is logged. You can disconnect at any time.",
+    "approve": "Approve",
+    "cancel": "Cancel",
+    "failed": "Connecting failed. Please try again.",
+    "no_permission": "You do not have permission to connect Claude to the system. Contact the administrator.",
+    "impersonation": "Claude cannot be connected while viewing as another user.",
+    "bad_request": "The connection link is invalid. Start connecting again from Claude."
   }
 }

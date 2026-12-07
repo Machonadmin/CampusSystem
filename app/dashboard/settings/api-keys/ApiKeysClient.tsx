@@ -19,6 +19,19 @@ interface KeyRow {
   revoked_at: string | null
   last_used_at: string | null
   created_at: string
+  /** 'claude' — подключение «חיבור ל-Claude»: ключ живёт час и обновляется, срок — у refresh-токена. */
+  kind?: 'key' | 'claude'
+  refresh_expires_at?: string | null
+}
+
+/** До какого времени ключ/подключение действует (у Claude — срок refresh-токена). */
+function validUntil(k: KeyRow): string | null {
+  return k.kind === 'claude' ? (k.refresh_expires_at ?? null) : k.expires_at
+}
+
+function isActive(k: KeyRow): boolean {
+  const until = validUntil(k)
+  return !k.revoked_at && !(until && Date.parse(until) <= Date.now())
 }
 
 interface UserRow {
@@ -131,7 +144,7 @@ export default function ApiKeysClient() {
 
   const status = (k: KeyRow) => {
     if (k.revoked_at) return { text: t('status_revoked'), color: 'var(--danger)', bg: 'var(--danger-tint)' }
-    if (k.expires_at && Date.parse(k.expires_at) <= Date.now()) return { text: t('status_expired'), color: 'var(--text-muted)', bg: 'var(--surface-2)' }
+    if (!isActive(k)) return { text: t('status_expired'), color: 'var(--text-muted)', bg: 'var(--surface-2)' }
     return { text: t('status_active'), color: 'var(--success)', bg: 'var(--success-tint)' }
   }
 
@@ -203,7 +216,8 @@ export default function ApiKeysClient() {
         <div style={{ display: 'grid', gap: 8 }}>
           {keys.map(k => {
             const st = status(k)
-            const active = !k.revoked_at && !(k.expires_at && Date.parse(k.expires_at) <= Date.now())
+            const active = isActive(k)
+            const until = validUntil(k)
             return (
               <div key={k.id} style={{ ...card, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
                 <div style={{ display: 'grid', gap: 4, minWidth: 0 }}>
@@ -211,7 +225,7 @@ export default function ApiKeysClient() {
                     <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>{k.label}</span>
                     <span style={{ fontSize: 11.5, fontWeight: 600, padding: '2px 8px', borderRadius: 999, color: st.color, background: st.bg }}>{st.text}</span>
                     <span style={{ fontSize: 11.5, padding: '2px 8px', borderRadius: 999, color: 'var(--text-muted)', background: 'var(--surface-2)' }}>
-                      {k.can_write ? t('kind_write') : t('kind_read')}
+                      {k.kind === 'claude' ? t('kind_claude') : k.can_write ? t('kind_write') : t('kind_read')}
                     </span>
                   </div>
                   <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
@@ -219,7 +233,7 @@ export default function ApiKeysClient() {
                   </span>
                   <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                     {t('created_at')}: {fmt(k.created_at)} · {t('last_used')}: {k.last_used_at ? fmt(k.last_used_at) : t('never')}
-                    {k.expires_at ? ` · ${t('expires')}: ${fmt(k.expires_at)}` : ''}
+                    {until ? ` · ${t('expires')}: ${fmt(until)}` : ''}
                   </span>
                 </div>
                 {active && <Button variant="danger" onClick={() => revoke(k)}>{t('revoke')}</Button>}

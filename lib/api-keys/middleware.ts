@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { AUTH_CONFIG } from '@/lib/auth/config'
 import { signToken } from '@/lib/auth/jwt'
 import { apiKeyRequestDecision, hashApiKey } from './policy'
+import { MCP_PATH, mcpWwwAuthenticate, publicOrigin } from '@/lib/oauth/core'
 
 /**
  * «גשר» в middleware (Edge): запрос с `Authorization: Bearer csk_…`.
@@ -33,7 +34,13 @@ function langOf(request: NextRequest): Lang {
 
 function fail(request: NextRequest, status: number, kind: keyof typeof MSG, extra: Record<string, unknown> = {}) {
   const code = kind === 'invalid' ? 'api_key_invalid' : kind === 'forbidden' ? 'api_key_forbidden' : 'api_key_unavailable'
-  return NextResponse.json({ error: MSG[kind][langOf(request)], code, ...extra }, { status })
+  const res = NextResponse.json({ error: MSG[kind][langOf(request)], code, ...extra }, { status })
+  // MCP («חיבור ל-Claude»): по 401 с этим заголовком Claude обновляет ключ
+  // или заново проводит сотрудника через вход.
+  if (status === 401 && request.nextUrl.pathname === MCP_PATH) {
+    res.headers.set('WWW-Authenticate', mcpWwwAuthenticate(publicOrigin(request)))
+  }
+  return res
 }
 
 interface KeyRow {
