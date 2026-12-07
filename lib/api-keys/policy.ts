@@ -68,7 +68,11 @@ export const API_KEY_CREATE_ROUTES: readonly RegExp[] = [
 const API_KEY_FORBIDDEN_PREFIXES = [
   '/api/settings/api-keys', // ключ не управляет ключами
   '/api/auth/',
+  '/api/oauth-consent',     // ключ не выдаёт новых подключений
 ]
+
+/** MCP-сервер «חיבור ל-Claude»: сам решает, что можно (lib/mcp/tools.ts). */
+export const MCP_ENDPOINT = '/api/mcp'
 
 export type ApiKeyDecision =
   | { ok: true }
@@ -81,6 +85,9 @@ export function apiKeyRequestDecision(method: string, pathname: string, canWrite
 
   const m = method.toUpperCase()
   if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return { ok: true }
+  // MCP работает POST'ом и для чтения. Что из этого пишет, решает сам MCP-сервер:
+  // пишущие действия — только у ключа с добавлением, и только добавление.
+  if (m === 'POST' && pathname === MCP_ENDPOINT) return { ok: true }
   if (m === 'DELETE') return { ok: false, reason: 'delete_forbidden' }
   if (!canWrite) return { ok: false, reason: 'read_only' }
   if (m === 'POST' && API_KEY_CREATE_ROUTES.some(re => re.test(pathname))) return { ok: true }

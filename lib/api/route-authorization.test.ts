@@ -44,7 +44,9 @@ const relRoute = (f: string) => f.slice(API_DIR.length + 1).split(sep).join('/')
 // (PUBLIC_API_PREFIXES). Эти маршруты намеренно доступны без сессии.
 // 'agent/' — вход для Claude (/api/agent/feedback), закрыт токеном FEEDBACK_AGENT_TOKEN
 // (lib/feedback/agent-auth.ts, fail-closed), как cron/ закрыт CRON_SECRET.
-const PUBLIC_PREFIXES = ['auth/', 'dev-login', 'public/', 'portal/login', 'cron/', 'agent/']
+// oauth/ — «חיבור ל-Claude»: регистрация клиента и выдача ключа по коду входа
+// (PKCE) или refresh-токену; сессии там нет по определению OAuth.
+const PUBLIC_PREFIXES = ['auth/', 'dev-login', 'public/', 'portal/login', 'cron/', 'agent/', 'oauth/']
 const isPublic = (r: string) => PUBLIC_PREFIXES.some(p => r.startsWith(p))
 
 // Чувствительные модули: их обработчики обязаны проверять привилегию/роль, а не

@@ -71,4 +71,12 @@ describe('ключи «גשר»: что разрешено ключу', () => {
     expect(apiKeyRequestDecision('POST', '/api/settings/api-keys/k1/revoke', true)).toEqual({ ok: false, reason: 'forbidden_route' })
     expect(apiKeyRequestDecision('GET', '/dashboard', true)).toEqual({ ok: false, reason: 'not_api' })
   })
+
+  it('«חיבור ל-Claude»: MCP работает POST\'ом у любого ключа, но не DELETE; ключ не выдаёт подключений', () => {
+    expect(apiKeyRequestDecision('POST', '/api/mcp', false)).toEqual({ ok: true })
+    expect(apiKeyRequestDecision('POST', '/api/mcp', true)).toEqual({ ok: true })
+    expect(apiKeyRequestDecision('DELETE', '/api/mcp', true)).toEqual({ ok: false, reason: 'delete_forbidden' })
+    expect(apiKeyRequestDecision('POST', '/api/mcp/x', true)).toEqual({ ok: false, reason: 'not_allowed_for_key' })
+    expect(apiKeyRequestDecision('POST', '/api/oauth-consent', true)).toEqual({ ok: false, reason: 'forbidden_route' })
+  })
 })

@@ -34,6 +34,8 @@ interface KeyRow {
   revoked_at: string | null
   last_used_at: string | null
   created_at: string
+  kind: 'key' | 'claude'
+  refresh_expires_at: string | null
 }
 
 export async function GET() {
@@ -42,7 +44,7 @@ export async function GET() {
     const sb = createServerClient()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await (sb as any).from('api_keys')
-      .select('id, person_id, label, key_prefix, can_write, expires_at, revoked_at, last_used_at, created_at')
+      .select('id, person_id, label, key_prefix, can_write, expires_at, revoked_at, last_used_at, created_at, kind, refresh_expires_at')
       .order('created_at', { ascending: false })
     if (error) throw error
     const rows = (data ?? []) as KeyRow[]
