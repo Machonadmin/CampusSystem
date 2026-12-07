@@ -4,6 +4,8 @@ import { createServerClient } from '@/lib/supabase/server'
 import { requireEducationPrivilege, hasEducationPrivilege, getEducationPrivilegeScope } from '@/lib/education/permissions'
 import { getHeadedUnitIds } from '@/lib/education/unit-access'
 import { getSession } from '@/lib/auth/session'
+import { isApiKeySession } from '@/lib/auth/jwt'
+import { existingJourneyRows } from '@/lib/api-keys/no-overwrite'
 import { getLessonAccess, getEnrolledJourneyIds } from '@/lib/education/lesson-access'
 import { loadKodeshGroupIds, loadKodeshExemptions } from '@/lib/education/kodesh-exceptions'
 import { isWithinAttendanceWindow } from '@/lib/education/attendance-window'
@@ -272,6 +274,15 @@ export async function POST(request: NextRequest, props: { params: Promise<{ less
     }
     if (effectiveEntries.length === 0) {
       return NextResponse.json({ marked: 0 }, { status: 201 })
+    }
+
+    // «גשר»: ключ только добавляет — уже отмеченную студентку не перезаписывает.
+    if (isApiKeySession(current)) {
+      const existing = await existingJourneyRows(
+        sb as never, 'attendance', 'lesson_id', params.lessonId, effectiveEntries.map(e => e.journey_id!))
+      if (existing.length > 0) {
+        return apiErrorWith('api_key_cannot_overwrite', 409, { ids: existing.join(', ') })
+      }
     }
 
     const markedAt = new Date().toISOString()

@@ -3,6 +3,8 @@ import { AUTH_CONFIG } from '@/lib/auth/config'
 import { verifyToken, isReadOnlySession } from '@/lib/auth/jwt'
 import { PROTECTED_MODULE_CODES, moduleCodeFromSegment } from '@/lib/modules/registry'
 import { todayISO } from '@/lib/dates'
+import { parseApiKey } from '@/lib/api-keys/policy'
+import { handleApiKeyRequest } from '@/lib/api-keys/middleware'
 import { seatsFromRows, structurePrivilegeRows, type SeatRow } from '@/lib/permissions/structure-rules'
 
 const PUBLIC_API_PREFIXES = ['/api/auth/', '/api/dev-login', '/api/public/', '/api/portal/login', '/api/cron/', '/api/agent/']
@@ -117,6 +119,14 @@ export async function middleware(request: NextRequest) {
 
   if (PUBLIC_API_PREFIXES.some(p => pathname.startsWith(p))) return NextResponse.next()
   if (PUBLIC_PAGES.some(p => pathname.startsWith(p))) return NextResponse.next()
+
+  // «גשר»: личный ключ API (Authorization: Bearer csk_…) — только для /api/**.
+  // Ключ заменяет вход: middleware сам проверяет его, ограничения ключа и
+  // подкладывает в запрос сессию сотрудника. См. lib/api-keys/middleware.ts.
+  if (pathname.startsWith('/api/')) {
+    const apiKey = parseApiKey(request.headers.get('authorization'))
+    if (apiKey) return handleApiKeyRequest(request, apiKey)
+  }
 
   const token = request.cookies.get(AUTH_CONFIG.cookieName)?.value
 

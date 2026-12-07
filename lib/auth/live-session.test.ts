@@ -165,3 +165,30 @@ describe('checkLiveSession — режим «צפייה כמשתמש»', () => {
     expect(await checkLiveSession(imp())).toBeNull()
   })
 })
+
+describe('сессия по ключу «גשר»', () => {
+  function withKey(key: Record<string, unknown> | null): Handler {
+    const base = db({ roles: ['superadmin', 'teacher'] })
+    return (table, cols, filters) => table === 'api_keys' ? { data: key, error: null } : base(table, cols, filters)
+  }
+
+  it('действующий ключ: текущие роли, но без superadmin', async () => {
+    clientRef.handler = withKey({ person_id: 'p1', revoked_at: null, expires_at: null })
+    const s = await checkLiveSession(staff({ api_key_id: 'k1' }))
+    expect(s?.roles).toEqual(['teacher'])
+  })
+
+  it('ключ отозван, истёк или чужой → сессия недействительна', async () => {
+    clientRef.handler = withKey({ person_id: 'p1', revoked_at: '2026-12-01T00:00:00Z', expires_at: null })
+    expect(await checkLiveSession(staff({ api_key_id: 'k1' }))).toBeNull()
+    clearLiveSessionCache()
+    clientRef.handler = withKey({ person_id: 'p1', revoked_at: null, expires_at: '2020-01-01T00:00:00Z' })
+    expect(await checkLiveSession(staff({ api_key_id: 'k1' }))).toBeNull()
+    clearLiveSessionCache()
+    clientRef.handler = withKey({ person_id: 'other', revoked_at: null, expires_at: null })
+    expect(await checkLiveSession(staff({ api_key_id: 'k1' }))).toBeNull()
+    clearLiveSessionCache()
+    clientRef.handler = withKey(null)
+    expect(await checkLiveSession(staff({ api_key_id: 'k1' }))).toBeNull()
+  })
+})

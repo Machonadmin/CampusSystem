@@ -25,6 +25,14 @@ const SECTIONS = [
     superadminOnly: true,
   },
   {
+    key: 'api_keys',
+    href: '/dashboard/settings/api-keys',
+    iconPath: 'M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z',
+    bg: 'var(--accent-tint)', color: 'var(--accent-strong)',
+    // «גשר»: личные ключи доступа к API — выдаёт и отзывает только superadmin.
+    superadminOnly: true,
+  },
+  {
     key: 'workflows',
     href: '/dashboard/settings/workflows',
     iconPath: 'M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5',
