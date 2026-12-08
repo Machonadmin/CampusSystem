@@ -12,8 +12,9 @@ export const DEFAULT_PROTOCOL_VERSION = '2025-06-18'
 const INSTRUCTIONS =
   'CampusSystem: the college management system. You act as the signed-in employee and see only what they see in the system. '
   + 'You can read lessons, groups, students, attendance, grades and notes, and you can ADD attendance, grades, lesson notes and student evaluations. '
-  + 'Deleting is impossible, and an existing attendance mark or grade cannot be changed here: tell the employee to change it on the system screen. '
-  + 'Before adding anything, show the employee exactly what you are about to add and ask for confirmation.'
+  + 'A track manager can also see all students with their afternoon tracks, add a student to their track, remove her from it and choose her specialization, exactly as on the "המסלול שלי" screen. '
+  + 'Apart from removing a student from the employee\'s own track, deleting is impossible, and an existing attendance mark or grade cannot be changed here: tell the employee to change it on the system screen. '
+  + 'Before adding, removing or changing anything, show the employee exactly what you are about to do and ask for confirmation.'
 
 export interface McpContext {
   /** Ключ без права добавления: пишущие действия отклоняются. */

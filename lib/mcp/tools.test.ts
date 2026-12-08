@@ -1,17 +1,47 @@
 import { describe, it, expect } from 'vitest'
-import { MCP_TOOLS, compactStudents, toolList } from './tools'
+import { MCP_TOOLS, compactStudents, compactTrackStudents, toolList } from './tools'
 
 describe('MCP tools', () => {
-  it('every tool has a title and annotations; nothing is destructive', () => {
-    for (const t of toolList()) {
-      expect(t.title).toBeTruthy()
-      expect(t.annotations.destructiveHint).toBe(false)
-    }
+  it('every tool has a title and annotations; only "remove from my track" is destructive', () => {
+    for (const t of toolList()) expect(t.title).toBeTruthy()
+    expect(toolList().filter(t => t.annotations.destructiveHint).map(t => t.name)).toEqual(['remove_student_from_track'])
   })
 
-  it('writing tools are exactly the add-only ones', () => {
-    expect(MCP_TOOLS.filter(t => t.write).map(t => t.name).sort())
-      .toEqual(['add_lesson_note', 'add_student_evaluation', 'enter_grades', 'mark_attendance'])
+  it('writing tools are exactly the expected ones', () => {
+    expect(MCP_TOOLS.filter(t => t.write).map(t => t.name).sort()).toEqual([
+      'add_lesson_note', 'add_student_evaluation', 'add_student_to_track', 'enter_grades', 'mark_attendance',
+      'remove_student_from_track', 'set_student_specialization',
+    ])
+  })
+
+  it('track tools refuse bad ids and a bad filter before any route is called', async () => {
+    const ok = '11111111-1111-4111-8111-111111111111'
+    const ts = MCP_TOOLS.find(x => x.name === 'track_students')!
+    await expect(ts.run({ track_id: '../x' })).rejects.toThrow('UUID')
+    await expect(ts.run({ track_id: ok, filter: 'everyone' })).rejects.toThrow('filter')
+    const add = MCP_TOOLS.find(x => x.name === 'add_student_to_track')!
+    await expect(add.run({ track_id: ok, journey_id: 'nope' })).rejects.toThrow('UUID')
+    const spec = MCP_TOOLS.find(x => x.name === 'set_student_specialization')!
+    await expect(spec.run({ track_id: ok, journey_id: ok, specialization_id: 'x' })).rejects.toThrow('UUID')
+  })
+
+  it('compactTrackStudents filters all / free / mine and names tracks', () => {
+    const data = {
+      track: { id: 'T', name_he: 'טורו' },
+      catalog: [{ id: 'T', name_he: 'טורו' }, { id: 'U', name_he: 'אוניברסיטה' }],
+      specializations: [{ id: 'S', track_id: 'U', name_he: 'כלכלה', is_active: true }],
+      students: [
+        { journey_id: 'a', name: 'שרה לוי', tracks: [] },
+        { journey_id: 'b', name: 'רבקה כהן', tracks: [{ track_id: 'T', role: 'primary' }] },
+        { journey_id: 'c', name: 'לאה לוי', tracks: [{ track_id: 'U', role: 'primary', specialization_id: 'S' }] },
+      ],
+    }
+    expect(compactTrackStudents(data, 'all', undefined).total).toBe(3)
+    expect(compactTrackStudents(data, 'free', undefined).students.map(s => s.journey_id)).toEqual(['a'])
+    expect(compactTrackStudents(data, 'mine', undefined).students.map(s => s.journey_id)).toEqual(['b'])
+    expect(compactTrackStudents(data, 'all', 'לוי').students.map(s => s.journey_id)).toEqual(['a', 'c'])
+    expect(compactTrackStudents(data, 'all', 'לאה').students[0].tracks)
+      .toEqual([{ track: 'אוניברסיטה', role: 'primary', specialization: 'כלכלה' }])
   })
 
   it('bad ids are refused before any route is called', async () => {
