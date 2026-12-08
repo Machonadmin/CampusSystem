@@ -3,24 +3,23 @@ import { createServerClient } from '@/lib/supabase/server'
 import { isAllowedRedirectUri, newClientId } from '@/lib/oauth/core'
 
 /**
- * POST /api/oauth/register — регистрация клиента (RFC 7591, DCR). Claude
- * регистрируется сам при подключении. Публичный клиент без секрета; принимаем
- * только адреса возврата самого Claude (lib/oauth/core.ts), иначе 400.
+ * POST /api/oauth/register — регистрация клиента (RFC 7591, DCR). Claude или
+ * ChatGPT регистрируется сам при подключении. Клиент всегда публичный, без
+ * секрета (PKCE): какой бы способ входа клиент ни попросил, в ответе —
+ * token_endpoint_auth_method='none' (RFC 7591 §3.2.1 разрешает серверу заменить
+ * значение). Принимаем только адреса возврата самих помощников
+ * (lib/oauth/core.ts), иначе 400.
  */
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null) as {
     redirect_uris?: unknown
     client_name?: unknown
-    token_endpoint_auth_method?: unknown
   } | null
   if (!body || typeof body !== 'object') return oauthError('invalid_client_metadata', 'JSON body required')
 
   const uris = Array.isArray(body.redirect_uris) ? body.redirect_uris : []
   if (uris.length === 0 || uris.length > 5 || !uris.every(u => typeof u === 'string' && isAllowedRedirectUri(u))) {
-    return oauthError('invalid_redirect_uri', 'Only Claude redirect URIs are accepted')
-  }
-  if (body.token_endpoint_auth_method !== undefined && body.token_endpoint_auth_method !== 'none') {
-    return oauthError('invalid_client_metadata', 'Only public clients (token_endpoint_auth_method=none)')
+    return oauthError('invalid_redirect_uri', 'Only Claude or ChatGPT redirect URIs are accepted')
   }
   const name = typeof body.client_name === 'string' ? body.client_name.trim().slice(0, 100) || null : null
 

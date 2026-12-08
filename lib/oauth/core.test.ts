@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  isAllowedRedirectUri, redirectMatches, pkceMatches, authorizationServerMetadata,
+  isAllowedRedirectUri, assistantForRedirect, redirectMatches, pkceMatches, authorizationServerMetadata,
   protectedResourceMetadata, mcpWwwAuthenticate, publicOrigin, newAccessToken,
 } from './core'
 import { parseApiKey } from '@/lib/api-keys/policy'
@@ -21,6 +21,25 @@ describe('isAllowedRedirectUri', () => {
     expect(isAllowedRedirectUri('http://user:pw@localhost/callback')).toBe(false)
     expect(isAllowedRedirectUri('http://localhost.evil.example/callback')).toBe(false)
     expect(isAllowedRedirectUri('not a url')).toBe(false)
+  })
+})
+
+describe('assistantForRedirect (ChatGPT)', () => {
+  it('allows ChatGPT connector callbacks and names the assistant', () => {
+    expect(assistantForRedirect('https://chatgpt.com/connector_platform_oauth_redirect')).toBe('ChatGPT')
+    expect(assistantForRedirect('https://chatgpt.com/connector/oauth/abc_DEF-123')).toBe('ChatGPT')
+    expect(assistantForRedirect('https://claude.ai/api/mcp/auth_callback')).toBe('Claude')
+    expect(assistantForRedirect('http://localhost:1234/callback')).toBe('Claude')
+  })
+  it('refuses look-alikes', () => {
+    expect(assistantForRedirect('https://chatgpt.com.evil.example/connector_platform_oauth_redirect')).toBeNull()
+    expect(assistantForRedirect('https://evil.example/connector/oauth/abc')).toBeNull()
+    expect(assistantForRedirect('http://chatgpt.com/connector/oauth/abc')).toBeNull()
+    expect(assistantForRedirect('https://chatgpt.com/connector/oauth/abc/extra')).toBeNull()
+    expect(assistantForRedirect('https://chatgpt.com/connector/oauth/abc?x=1')).toBeNull()
+    expect(assistantForRedirect('https://chatgpt.com:8443/connector/oauth/abc')).toBeNull()
+    expect(assistantForRedirect('https://user@chatgpt.com/connector/oauth/abc')).toBeNull()
+    expect(assistantForRedirect('https://chatgpt.com/other')).toBeNull()
   })
 })
 

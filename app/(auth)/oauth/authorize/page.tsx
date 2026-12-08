@@ -5,6 +5,7 @@ import { getCookieLocale } from '@/lib/i18n/locale'
 import { InstitutionLogo } from '@/components/ui/InstitutionLogo'
 import { checkAuthorizeRequest } from '@/lib/oauth/authorize'
 import { canConnectClaude } from '@/lib/oauth/grant'
+import { assistantForRedirect } from '@/lib/oauth/core'
 import ruMessages from '@/messages/ru.json'
 import heMessages from '@/messages/he.json'
 import enMessages from '@/messages/en.json'
@@ -36,17 +37,21 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
     return <Shell><p style={{ fontSize: 14, margin: 0, lineHeight: 1.6 }}>{t.no_permission}</p></Shell>
   }
 
+  // Имя помощника — по адресу возврата (его не подделать), а не по client_name.
+  const app = assistantForRedirect(check.req.redirectUri) ?? 'AI'
+  const fill = (text: string) => text.replaceAll('{app}', app)
+
   return (
     <Shell>
-      <h1 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--text)' }}>{t.title}</h1>
+      <h1 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--text)' }}>{fill(t.title)}</h1>
       <p style={{ fontSize: 14, margin: 0, color: 'var(--text)', lineHeight: 1.6 }}>
-        {t.intro.replace('{name}', session.full_name ?? session.login_email)}
+        {fill(t.intro).replace('{name}', session.full_name ?? session.login_email)}
       </p>
       <ul style={{ margin: 0, paddingInlineStart: 20, fontSize: 13.5, color: 'var(--text)', lineHeight: 1.7 }}>
-        <li>{t.can_see}</li>
-        <li>{t.can_add}</li>
-        <li>{t.cannot}</li>
-        <li>{t.logged}</li>
+        <li>{fill(t.can_see)}</li>
+        <li>{fill(t.can_add)}</li>
+        <li>{fill(t.cannot)}</li>
+        <li>{fill(t.logged)}</li>
       </ul>
       <ConsentButtons params={query.toString()} />
     </Shell>

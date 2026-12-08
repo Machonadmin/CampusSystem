@@ -57,12 +57,21 @@ function issued(access: string, refresh: string): IssuedTokens {
 
 const inSeconds = (s: number) => new Date(Date.now() + s * 1000).toISOString()
 
-/** Новое подключение: строка api_keys kind='claude' (видна и отзывается на экране «מפתחות גישה»). */
-export async function createConnection(personId: string, clientId: string, clientName: string | null): Promise<IssuedTokens> {
+/** Подпись подключения в списке ключей: помощник (по адресу возврата) и, если отличается, имя клиента. */
+export function connectionLabel(assistant: string, clientName: string | null): string {
+  const name = clientName?.trim().slice(0, 80)
+  return name && name !== assistant ? `${assistant} (${name})` : assistant
+}
+
+/**
+ * Новое подключение: строка api_keys kind='claude' (видна и отзывается на экране
+ * «מפתחות גישה»). kind='claude' — исторически внутреннее имя вида «подключение
+ * ИИ-помощника по OAuth»; для ChatGPT тот же вид, помощник виден в подписи.
+ */
+export async function createConnection(personId: string, clientId: string, label: string): Promise<IssuedTokens> {
   const sb = createServerClient({ actorPersonId: personId }) as unknown as AnyClient
   const access = newAccessToken()
   const refresh = newRefreshToken()
-  const label = `Claude${clientName ? ` (${clientName.slice(0, 80)})` : ''}`
   const { error } = await sb.from('api_keys').insert({
     person_id: personId,
     label,

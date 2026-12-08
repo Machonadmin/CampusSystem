@@ -20,25 +20,40 @@ export const AUTH_CODE_TTL_S = 10 * 60             // код входа — 10 �
 export const MCP_PATH = '/api/mcp'
 
 /**
- * Куда разрешено возвращать код входа. Только Claude: веб/десктоп/телефон
- * (claude.ai, claude.com) и Claude Code на этом же компьютере (localhost,
- * порт любой). Чужой сайт не может получить код, даже если сотрудника
- * заманили на страницу входа по поддельной ссылке.
+ * Куда разрешено возвращать код входа. Только сами ИИ-помощники:
+ *  • Claude — веб/десктоп/телефон (claude.ai, claude.com) и Claude Code на этом
+ *    же компьютере (localhost, порт любой, путь /callback);
+ *  • ChatGPT — общий адрес возврата коннекторов и адрес конкретного коннектора
+ *    (chatgpt.com/connector/oauth/<id>).
+ * Чужой сайт не может получить код, даже если сотрудника заманили на страницу
+ * входа по поддельной ссылке.
  */
-const ALLOWED_REDIRECTS = new Set([
+const CLAUDE_REDIRECTS = new Set([
   'https://claude.ai/api/mcp/auth_callback',
   'https://claude.com/api/mcp/auth_callback',
 ])
+const CHATGPT_STATIC_REDIRECT = 'https://chatgpt.com/connector_platform_oauth_redirect'
+const CHATGPT_CONNECTOR_PATH = /^\/connector\/oauth\/[A-Za-z0-9_-]{1,128}$/
+
+export type Assistant = 'Claude' | 'ChatGPT'
+
+/** Какому помощнику принадлежит адрес возврата; null — адрес не разрешён. */
+export function assistantForRedirect(uri: string): Assistant | null {
+  if (typeof uri !== 'string' || uri.length > 500) return null
+  if (CLAUDE_REDIRECTS.has(uri)) return 'Claude'
+  if (uri === CHATGPT_STATIC_REDIRECT) return 'ChatGPT'
+  let u: URL
+  try { u = new URL(uri) } catch { return null }
+  if (u.username || u.password || u.hash) return null
+  if (u.protocol === 'https:' && u.hostname === 'chatgpt.com' && !u.port && !u.search
+    && CHATGPT_CONNECTOR_PATH.test(u.pathname)) return 'ChatGPT'
+  if (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')
+    && u.pathname === '/callback') return 'Claude'
+  return null
+}
 
 export function isAllowedRedirectUri(uri: string): boolean {
-  if (typeof uri !== 'string' || uri.length > 500) return false
-  if (ALLOWED_REDIRECTS.has(uri)) return true
-  let u: URL
-  try { u = new URL(uri) } catch { return false }
-  return u.protocol === 'http:'
-    && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')
-    && u.pathname === '/callback'
-    && !u.username && !u.password && !u.hash
+  return assistantForRedirect(uri) !== null
 }
 
 /** Совпадает ли redirect_uri запроса с зарегистрированным (у localhost порт не важен). */
