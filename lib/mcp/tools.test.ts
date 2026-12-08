@@ -1,10 +1,30 @@
 import { describe, it, expect } from 'vitest'
-import { MCP_TOOLS, compactStudents, compactTrackStudents, toolList } from './tools'
+import { ALL_MCP_TOOLS, MCP_TOOLS, compactStudents, compactTrackStudents, toolList } from './tools'
 
 describe('MCP tools', () => {
-  it('every tool has a title and annotations; only "remove from my track" is destructive', () => {
+  it('every tool has a title and annotations; destructive ones are marked', () => {
     for (const t of toolList()) expect(t.title).toBeTruthy()
-    expect(toolList().filter(t => t.annotations.destructiveHint).map(t => t.name)).toEqual(['remove_student_from_track'])
+    expect(toolList().filter(t => t.annotations.destructiveHint).map(t => t.name).sort())
+      .toEqual(['remove_student_from_track', 'system_action'])
+  })
+
+  it('gateway: system_read is read-only, system_action writes and validates its method', async () => {
+    const read = toolList().find(t => t.name === 'system_read')!
+    expect(read.annotations.readOnlyHint).toBe(true)
+    const act = ALL_MCP_TOOLS.find(t => t.name === 'system_action')!
+    expect(act.write).toBe(true)
+    await expect(act.run({ method: 'GET', path: '/api/persons' })).rejects.toThrow('method')
+    await expect(act.run({ method: 'DELETE', path: '/api/../auth' })).rejects.toThrow('Invalid path')
+    expect(act.logDetail!({ method: 'DELETE', path: '/api/x/1' })).toBe('DELETE /api/x/1')
+  })
+
+  it('gateway refuses denied areas without loading any route', async () => {
+    const act = ALL_MCP_TOOLS.find(t => t.name === 'system_action')!
+    const res = await act.run({ method: 'POST', path: '/api/settings/api-keys' })
+    expect(res.status).toBe(403)
+    const read = ALL_MCP_TOOLS.find(t => t.name === 'system_read')!
+    expect((await read.run({ path: '/api/auth/impersonate' })).status).toBe(403)
+    expect((await read.run({ path: '/api/no/such/route' })).status).toBe(404)
   })
 
   it('writing tools are exactly the expected ones', () => {

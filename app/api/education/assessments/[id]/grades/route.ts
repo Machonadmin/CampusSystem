@@ -6,6 +6,7 @@ import { getAssessmentAccess, getEnrolledJourneyIds } from '@/lib/education/less
 import type { GradeInsert } from '@/types/database'
 import { errorResponse } from '@/lib/api/handler'
 import { isApiKeySession } from '@/lib/auth/jwt'
+import { inMcpGateway } from '@/lib/mcp/gateway'
 import { existingJourneyRows } from '@/lib/api-keys/no-overwrite'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { compareNames } from '@/lib/persons/name'
@@ -180,7 +181,9 @@ export async function POST(request: NextRequest, props: { params: Promise<{ id: 
     }
 
     // «גשר»: ключ только добавляет — уже выставленную оценку не перезаписывает.
-    if (isApiKeySession(session)) {
+    // Через «שער» חיבור Claude (system_action) — как на экране: можно исправить
+    // (решение владельца 08.12.2026, «אותן יכולות בדיוק כמו בהרשאות»).
+    if (isApiKeySession(session) && !inMcpGateway()) {
       const existing = await existingJourneyRows(
         sb as never, 'grades', 'assessment_id', params.id, entries.map(e => e.journey_id!))
       if (existing.length > 0) {

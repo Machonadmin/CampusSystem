@@ -37,12 +37,12 @@ export async function POST(request: NextRequest) {
 
   const keyId = session.api_key_id!
   // Журнал ключа: какое действие вызвал Claude (строка вида /api/mcp/tools/<имя>).
-  const logTool = async (name: string, allowed: boolean): Promise<boolean> => {
+  const logTool = async (name: string, allowed: boolean, detail?: string): Promise<boolean> => {
     try {
       const sb = createServerClient()
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { error } = await (sb as any).from('api_key_requests').insert({
-        key_id: keyId, method: 'POST', path: `/api/mcp/tools/${name}`.slice(0, 500), allowed,
+        key_id: keyId, method: 'POST', path: `/api/mcp/tools/${name}${detail ? ` ${detail}` : ''}`.slice(0, 500), allowed,
       })
       return !error
     } catch {

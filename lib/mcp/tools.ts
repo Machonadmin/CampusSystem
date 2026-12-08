@@ -8,6 +8,9 @@ import { GET as attendanceGET, POST as attendancePOST } from '@/app/api/educatio
 import { GET as notesGET, POST as notesPOST } from '@/app/api/education/lessons/[lessonId]/notes/route'
 import { GET as groupAssessmentsGET } from '@/app/api/education/class-groups/[id]/assessments/route'
 import { GET as gradesGET, POST as gradesPOST } from '@/app/api/education/assessments/[id]/grades/route'
+import { API_CATALOG } from './api-catalog.generated'
+import { GatewayInputError, callRoute, responseText, systemMap } from './gateway'
+import type { HttpMethod } from './gateway-types'
 import { GET as myTracksGET } from '@/app/api/education/my-track/route'
 import {
   GET as trackStudentsGET, POST as trackStudentsPOST, PATCH as trackStudentsPATCH, DELETE as trackStudentsDELETE,
@@ -47,6 +50,8 @@ export interface McpTool {
    * 08.12.2026: по Claude ответственный маршрута может то же, что на экране).
    */
   destructive?: boolean
+  /** Что записать в журнал ключа рядом с именем действия (напр. метод и путь шлюза). */
+  logDetail?: (args: Args) => string
   run(args: Args): Promise<Response>
 }
 
@@ -496,8 +501,102 @@ export const MCP_TOOLS: readonly McpTool[] = [
   },
 ]
 
+function queryArg(args: Args): Record<string, string> | undefined {
+  const v = args.query
+  if (v === undefined || v === null) return undefined
+  if (typeof v !== 'object' || Array.isArray(v)) throw new ToolInputError('"query" must be an object of strings')
+  const out: Record<string, string> = {}
+  for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+    if (val === undefined || val === null) continue
+    if (!['string', 'number', 'boolean'].includes(typeof val)) throw new ToolInputError(`query.${k} must be a string`)
+    out[k] = String(val)
+  }
+  return out
+}
+
+async function gateway(method: HttpMethod, args: Args): Promise<Response> {
+  const path = str(args, 'path', { required: true, max: 300 })!
+  try {
+    const res = await callRoute(API_CATALOG, { method, path, query: queryArg(args), body: method === 'GET' ? undefined : args.body })
+    // Текст (или описание файла) отдаём с тем же статусом: ошибка маршрута остаётся ошибкой.
+    return new Response(await responseText(res), { status: res.status, headers: { 'content-type': 'application/json' } })
+  } catch (e) {
+    if (e instanceof GatewayInputError) throw new ToolInputError(e.message)
+    throw e
+  }
+}
+
+const gatewayLog = (method: unknown, path: unknown) => `${String(method ?? '')} ${String(path ?? '')}`.slice(0, 400)
+
+/**
+ * «שער» (решение владельца 08.12.2026): всё, что сотрудник может на экранах,
+ * он может и через Claude. Права проверяет сам маршрут (lib/mcp/gateway.ts).
+ */
+export const GATEWAY_TOOLS: readonly McpTool[] = [
+  {
+    name: 'system_map',
+    title: 'מפת המערכת',
+    description: 'Map of everything in the system that can be read or done (its internal API routes), for system_read and system_action. Without arguments: all areas and their routes. With "area" (e.g. "education", "persons", "finance") or "search": routes with descriptions. Use it when no dedicated tool fits.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        area: { type: 'string', description: 'Area name, the part after /api/ (e.g. "education").' },
+        search: { type: 'string', description: 'Word to look for in paths and descriptions.' },
+      },
+      additionalProperties: false,
+    },
+    write: false,
+    run: async args => Response.json(systemMap(API_CATALOG, str(args, 'area', { max: 100 }), str(args, 'search', { max: 100 }))),
+  },
+  {
+    name: 'system_read',
+    title: 'קריאה מהמערכת',
+    description: 'Read anything the employee can see on the system screens: GET on a route from system_map. Fill [bracket] parts of the path with real ids. The system checks the employee\'s permissions exactly as on the screen.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Route path from system_map with ids filled in, e.g. /api/education/journeys/<id>.' },
+        query: { type: 'object', description: 'Query parameters (strings), e.g. {"q": "Sara"}.', additionalProperties: { type: 'string' } },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+    write: false,
+    logDetail: args => gatewayLog('GET', args.path),
+    run: async args => gateway('GET', args),
+  },
+  {
+    name: 'system_action',
+    title: 'פעולה במערכת',
+    description: 'Do anything the employee can do on the system screens: create (POST), update (PUT/PATCH) or delete (DELETE) through a route from system_map. The system checks the employee\'s permissions exactly as on the screen. ALWAYS show the employee exactly what will change and get explicit confirmation first; deleting cannot be undone.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        method: { type: 'string', enum: ['POST', 'PUT', 'PATCH', 'DELETE'] },
+        path: { type: 'string', description: 'Route path from system_map with ids filled in.' },
+        query: { type: 'object', description: 'Query parameters (strings).', additionalProperties: { type: 'string' } },
+        body: { type: 'object', description: 'JSON body, as the screen sends it. Read the route first if unsure of the fields.' },
+      },
+      required: ['method', 'path'],
+      additionalProperties: false,
+    },
+    write: true,
+    destructive: true,
+    logDetail: args => gatewayLog(args.method, args.path),
+    run: async args => {
+      const m = str(args, 'method', { required: true, max: 10 })!.toUpperCase()
+      if (m !== 'POST' && m !== 'PUT' && m !== 'PATCH' && m !== 'DELETE') throw new ToolInputError('"method" must be POST, PUT, PATCH or DELETE')
+      if (args.body !== undefined && (typeof args.body !== 'object' || args.body === null)) throw new ToolInputError('"body" must be a JSON object or array')
+      return gateway(m, args)
+    },
+  },
+]
+
+/** Все действия чата: отдельные инструменты + «שער». */
+export const ALL_MCP_TOOLS: readonly McpTool[] = [...MCP_TOOLS, ...GATEWAY_TOOLS]
+
 /** Описание инструментов для tools/list (без внутренних полей). */
-export function toolList(tools: readonly McpTool[] = MCP_TOOLS) {
+export function toolList(tools: readonly McpTool[] = ALL_MCP_TOOLS) {
   return tools.map(t => ({
     name: t.name,
     title: t.title,
