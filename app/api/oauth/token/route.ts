@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@/lib/supabase/server'
 import { hashApiKey } from '@/lib/api-keys/policy'
-import { pkceMatches, redirectMatches } from '@/lib/oauth/core'
-import { canConnectClaude, createConnection, refreshConnection } from '@/lib/oauth/grant'
+import { assistantForRedirect, pkceMatches, redirectMatches } from '@/lib/oauth/core'
+import { canConnectClaude, connectionLabel, createConnection, refreshConnection } from '@/lib/oauth/grant'
 
 /**
  * POST /api/oauth/token — «חיבור ל-Claude»: код входа → ключ доступа, и
@@ -57,7 +57,9 @@ async function exchangeCode(params: URLSearchParams, clientId: string) {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: client } = await (sb as any).from('oauth_clients').select('client_name').eq('client_id', clientId).maybeSingle()
-  return tokens(await createConnection(row.person_id, clientId, (client as { client_name: string | null } | null)?.client_name ?? null))
+  const label = connectionLabel(assistantForRedirect(row.redirect_uri) ?? 'AI',
+    (client as { client_name: string | null } | null)?.client_name ?? null)
+  return tokens(await createConnection(row.person_id, clientId, label))
 }
 
 async function readParams(request: NextRequest): Promise<URLSearchParams> {
