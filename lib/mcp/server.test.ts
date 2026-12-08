@@ -14,6 +14,7 @@ vi.mock('./tools', async () => {
   ]
   return {
     MCP_TOOLS: tools,
+    ALL_MCP_TOOLS: tools,
     MAX_RESULT_CHARS: 100_000,
     ToolInputError,
     toolList: (t: typeof tools) => t.map(x => ({ name: x.name, title: x.title, annotations: { readOnlyHint: !x.write, destructiveHint: false } })),

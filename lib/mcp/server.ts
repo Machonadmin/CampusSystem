@@ -1,4 +1,4 @@
-import { MAX_RESULT_CHARS, MCP_TOOLS, ToolInputError, toolList, type McpTool } from './tools'
+import { ALL_MCP_TOOLS, MAX_RESULT_CHARS, ToolInputError, toolList, type McpTool } from './tools'
 
 /**
  * «חיבור ל-Claude»: протокол MCP (JSON-RPC 2.0) поверх Streamable HTTP, только
@@ -10,10 +10,11 @@ export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03
 export const DEFAULT_PROTOCOL_VERSION = '2025-06-18'
 
 const INSTRUCTIONS =
-  'CampusSystem: the college management system. You act as the signed-in employee and see only what they see in the system. '
-  + 'You can read lessons, groups, students, attendance, grades and notes, and you can ADD attendance, grades, lesson notes and student evaluations. '
-  + 'Deleting is impossible, and an existing attendance mark or grade cannot be changed here: tell the employee to change it on the system screen. '
-  + 'Before adding anything, show the employee exactly what you are about to add and ask for confirmation.'
+  'CampusSystem: the college management system. You act as the signed-in employee and can do exactly what they can do on the system screens, no more. '
+  + 'Prefer the dedicated tools (lessons, groups, students, attendance, grades, notes, evaluations, tracks). For anything else, find the route with system_map, read with system_read, and act with system_action: '
+  + 'the system checks the employee\'s permissions on every call, as on the screen; a 403 means the employee is not allowed. '
+  + 'Login, passwords, access keys and connections are not available here. '
+  + 'Before adding, changing or deleting anything, show the employee exactly what you are about to do and ask for confirmation. Deleting cannot be undone.'
 
 export interface McpContext {
   /** Ключ без права добавления: пишущие действия отклоняются. */
@@ -23,7 +24,7 @@ export interface McpContext {
    * «POST /api/mcp»). false — записать не удалось: пишущее действие тогда не
    * выполняем (как в middleware: без журнала изменений по ключу нет).
    */
-  logTool?: (name: string, allowed: boolean) => Promise<boolean>
+  logTool?: (name: string, allowed: boolean, detail?: string) => Promise<boolean>
 }
 
 type Id = string | number | null
@@ -44,16 +45,18 @@ async function callTool(params: unknown, ctx: McpContext, tools: readonly McpToo
   const tool = typeof p.name === 'string' ? tools.find(t => t.name === p.name) : undefined
   if (!tool) return null
   const allowed = !(tool.write && ctx.readOnly)
-  const logged = ctx.logTool ? await ctx.logTool(tool.name, allowed) : true
+  const rawArgs = (p.arguments && typeof p.arguments === 'object' && !Array.isArray(p.arguments))
+    ? p.arguments as Record<string, unknown>
+    : {}
+  const detail = tool.logDetail ? tool.logDetail(rawArgs) : undefined
+  const logged = ctx.logTool ? await ctx.logTool(tool.name, allowed, detail) : true
   if (!allowed) {
     return textResult('This access key is read-only: adding data is not allowed.', true)
   }
   if (!logged && tool.write) {
     return textResult('The system log is unavailable right now, so nothing was added. Try again later.', true)
   }
-  const args = (p.arguments && typeof p.arguments === 'object' && !Array.isArray(p.arguments))
-    ? p.arguments as Record<string, unknown>
-    : {}
+  const args = rawArgs
   let res: Response
   try {
     res = await tool.run(args)
@@ -69,7 +72,7 @@ async function callTool(params: unknown, ctx: McpContext, tools: readonly McpToo
  * Одно сообщение JSON-RPC. null — ответа нет (уведомление или ответ клиента).
  */
 export async function handleMcpMessage(
-  msg: unknown, ctx: McpContext, tools: readonly McpTool[] = MCP_TOOLS,
+  msg: unknown, ctx: McpContext, tools: readonly McpTool[] = ALL_MCP_TOOLS,
 ): Promise<ReturnType<typeof ok> | ReturnType<typeof err> | null> {
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return err(null, -32600, 'Invalid Request')
   const m = msg as RpcRequest
@@ -110,7 +113,7 @@ export async function handleMcpMessage(
 }
 
 /** Тело POST: одно сообщение или пакет. null — отвечать нечего (202). */
-export async function handleMcpBody(body: unknown, ctx: McpContext, tools: readonly McpTool[] = MCP_TOOLS) {
+export async function handleMcpBody(body: unknown, ctx: McpContext, tools: readonly McpTool[] = ALL_MCP_TOOLS) {
   if (Array.isArray(body)) {
     if (body.length === 0) return err(null, -32600, 'Invalid Request')
     const out = []

@@ -8,6 +8,13 @@ import { GET as attendanceGET, POST as attendancePOST } from '@/app/api/educatio
 import { GET as notesGET, POST as notesPOST } from '@/app/api/education/lessons/[lessonId]/notes/route'
 import { GET as groupAssessmentsGET } from '@/app/api/education/class-groups/[id]/assessments/route'
 import { GET as gradesGET, POST as gradesPOST } from '@/app/api/education/assessments/[id]/grades/route'
+import { API_CATALOG } from './api-catalog.generated'
+import { GatewayInputError, callRoute, responseText, systemMap } from './gateway'
+import type { HttpMethod } from './gateway-types'
+import { GET as myTracksGET } from '@/app/api/education/my-track/route'
+import {
+  GET as trackStudentsGET, POST as trackStudentsPOST, PATCH as trackStudentsPATCH, DELETE as trackStudentsDELETE,
+} from '@/app/api/education/my-track/[trackId]/students/route'
 
 /**
  * «חיבור ל-Claude»: действия, которые Claude может выполнить от имени
@@ -35,8 +42,16 @@ export interface McpTool {
   title: string
   description: string
   inputSchema: JsonSchema
-  /** true — действие добавляет данные (нужен ключ с правом добавления). */
+  /** true — действие меняет данные (нужен ключ с правом добавления). */
   write: boolean
+  /**
+   * true — действие снимает/удаляет (сейчас только «снять студентку с моего
+   * маршрута» — то же, что кнопка на экране «המסלול שלי»; решение владельца
+   * 08.12.2026: по Claude ответственный маршрута может то же, что на экране).
+   */
+  destructive?: boolean
+  /** Что записать в журнал ключа рядом с именем действия (напр. метод и путь шлюза). */
+  logDetail?: (args: Args) => string
   run(args: Args): Promise<Response>
 }
 
@@ -79,13 +94,22 @@ function get(path: string, query: Record<string, string | undefined> = {}): Next
   return new NextRequest(url)
 }
 
-function post(path: string, body: unknown): NextRequest {
+function post(path: string, body: unknown, method: 'POST' | 'PATCH' = 'POST'): NextRequest {
   return new NextRequest(new URL(path, INTERNAL_BASE), {
-    method: 'POST',
+    method,
     body: JSON.stringify(body),
     headers: { 'content-type': 'application/json' },
   })
 }
+
+function del(path: string, query: Record<string, string>): NextRequest {
+  const url = new URL(path, INTERNAL_BASE)
+  for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v)
+  return new NextRequest(url, { method: 'DELETE' })
+}
+
+/** Маршруты «המסלול שלי» типизированы как Response | undefined (ветка guard). */
+const must = (r: Response | undefined): Response => r ?? Response.json({ error: 'No response' }, { status: 500 })
 
 const p = <T>(params: T) => ({ params: Promise.resolve(params) })
 
@@ -115,6 +139,59 @@ export function compactStudents(rows: StudentRow[], name: string | undefined, li
       status: r.education_status ?? null,
       group: r.main_group?.name ?? null,
       department: r.primary_department?.name ?? null,
+    })),
+  }
+}
+
+/** «המסלול שלי» — ответ GET /api/education/my-track/[trackId]/students. */
+interface TrackLiteRow { id: string; name_he?: string | null; name_en?: string | null }
+interface TrackStudentRow {
+  journey_id: string
+  name?: string | null
+  department?: { name?: string | null } | null
+  tracks?: Array<{ track_id: string; role: string; specialization_id?: string | null }>
+}
+export interface TrackStudentsPayload {
+  track?: TrackLiteRow | null
+  catalog?: TrackLiteRow[]
+  specializations?: Array<{ id: string; track_id: string; name_he?: string | null; name_en?: string | null; is_active?: boolean }>
+  students?: TrackStudentRow[]
+}
+export type TrackFilter = 'all' | 'free' | 'mine'
+
+/**
+ * Компактный список для Claude: те же студентки, что на экране «המסלול שלי»
+ * (все студентки института), с фильтром как там: все / без маршрута / в этом
+ * маршруте, и поиском по имени.
+ */
+export function compactTrackStudents(data: TrackStudentsPayload, filter: TrackFilter, name: string | undefined, limit = 200) {
+  const trackId = data.track?.id ?? ''
+  const nameOf = new Map((data.catalog ?? []).map(t => [t.id, t.name_he || t.name_en || t.id]))
+  const specName = new Map((data.specializations ?? []).map(sp => [sp.id, sp.name_he || sp.name_en || sp.id]))
+  const needle = (name ?? '').trim().toLowerCase()
+  const filtered = (data.students ?? []).filter(st => {
+    const tracks = st.tracks ?? []
+    if (filter === 'free' && tracks.length > 0) return false
+    if (filter === 'mine' && !tracks.some(r => r.track_id === trackId)) return false
+    return !needle || (st.name ?? '').toLowerCase().includes(needle)
+  })
+  return {
+    track: data.track ? { id: data.track.id, name: data.track.name_he || data.track.name_en || data.track.id } : null,
+    filter,
+    total: filtered.length,
+    shown: Math.min(filtered.length, limit),
+    specializations: (data.specializations ?? [])
+      .filter(sp => sp.track_id === trackId && sp.is_active !== false)
+      .map(sp => ({ id: sp.id, name: sp.name_he || sp.name_en || sp.id })),
+    students: filtered.slice(0, limit).map(st => ({
+      journey_id: st.journey_id,
+      name: st.name ?? null,
+      department: st.department?.name ?? null,
+      tracks: (st.tracks ?? []).map(r => ({
+        track: nameOf.get(r.track_id) ?? r.track_id,
+        role: r.role,
+        specialization: r.specialization_id ? (specName.get(r.specialization_id) ?? null) : null,
+      })),
     })),
   }
 }
@@ -329,10 +406,197 @@ export const MCP_TOOLS: readonly McpTool[] = [
       return evaluationsPOST(post(`/api/education/journeys/${j}/evaluations`, { body: text }), p({ id: j }))
     },
   },
+  {
+    name: 'my_tracks',
+    title: 'המסלולים שלי',
+    description: 'Afternoon study tracks (מסלולים) the employee is responsible for, as on the "המסלול שלי" screen. Returns track ids for the other track tools. Judaic studies (לימודי קודש) are not tracks.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    write: false,
+    run: async () => myTracksGET(),
+  },
+  {
+    name: 'track_students',
+    title: 'תלמידות ומסלולים',
+    description: 'All students of the institute with their current afternoon tracks, for one track the employee manages (as on the "המסלול שלי" screen). filter: "all" (default), "free" (no track yet: can be added), "mine" (already in this track). Also returns the track specializations (מגמות).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        track_id: idProp('Track id from my_tracks'),
+        filter: { type: 'string', enum: ['all', 'free', 'mine'], description: 'Default: all.' },
+        name: { type: 'string', description: 'Part of the student\'s name. Empty: all.' },
+      },
+      required: ['track_id'],
+      additionalProperties: false,
+    },
+    write: false,
+    run: async args => {
+      const t = id(args, 'track_id')
+      const f = str(args, 'filter', { max: 10 }) ?? 'all'
+      if (f !== 'all' && f !== 'free' && f !== 'mine') throw new ToolInputError('"filter" must be all, free or mine')
+      const name = str(args, 'name', { max: 100 })
+      const res = must(await trackStudentsGET(get(`/api/education/my-track/${t}/students`), p({ trackId: t })))
+      if (!res.ok) return res
+      return Response.json(compactTrackStudents(await res.json() as TrackStudentsPayload, f, name))
+    },
+  },
+  {
+    name: 'add_student_to_track',
+    title: 'שיוך תלמידה למסלול',
+    description: 'Add a student to a track the employee manages. Same rules as on the screen: a student who is already in another track cannot be taken (the only allowed pair is Touro together with a university track); a student has at most two tracks.',
+    inputSchema: {
+      type: 'object',
+      properties: { track_id: idProp('Track id from my_tracks'), journey_id: idProp('Student journey id') },
+      required: ['track_id', 'journey_id'],
+      additionalProperties: false,
+    },
+    write: true,
+    run: async args => {
+      const t = id(args, 'track_id')
+      const j = id(args, 'journey_id')
+      return must(await trackStudentsPOST(post(`/api/education/my-track/${t}/students`, { journey_id: j }), p({ trackId: t })))
+    },
+  },
+  {
+    name: 'remove_student_from_track',
+    title: 'הסרת תלמידה מהמסלול',
+    description: 'Remove a student from a track the employee manages (as the remove button on the screen). If it was her main track and she also has an additional one, the additional becomes main.',
+    inputSchema: {
+      type: 'object',
+      properties: { track_id: idProp('Track id from my_tracks'), journey_id: idProp('Student journey id') },
+      required: ['track_id', 'journey_id'],
+      additionalProperties: false,
+    },
+    write: true,
+    destructive: true,
+    run: async args => {
+      const t = id(args, 'track_id')
+      const j = id(args, 'journey_id')
+      return must(await trackStudentsDELETE(del(`/api/education/my-track/${t}/students`, { journey_id: j }), p({ trackId: t })))
+    },
+  },
+  {
+    name: 'set_student_specialization',
+    title: 'בחירת מגמה לתלמידה',
+    description: 'Choose the specialization (מגמה) of a student inside a track the employee manages, or clear it (specialization_id empty). Specialization ids come from track_students.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        track_id: idProp('Track id from my_tracks'),
+        journey_id: idProp('Student journey id'),
+        specialization_id: { type: 'string', description: 'Specialization id from track_students. Empty or missing: clear.' },
+      },
+      required: ['track_id', 'journey_id'],
+      additionalProperties: false,
+    },
+    write: true,
+    run: async args => {
+      const t = id(args, 'track_id')
+      const j = id(args, 'journey_id')
+      const spec = str(args, 'specialization_id', { max: 40 }) ? id(args, 'specialization_id') : null
+      return must(await trackStudentsPATCH(
+        post(`/api/education/my-track/${t}/students`, { journey_id: j, specialization_id: spec }, 'PATCH'),
+        p({ trackId: t }),
+      ))
+    },
+  },
 ]
 
+function queryArg(args: Args): Record<string, string> | undefined {
+  const v = args.query
+  if (v === undefined || v === null) return undefined
+  if (typeof v !== 'object' || Array.isArray(v)) throw new ToolInputError('"query" must be an object of strings')
+  const out: Record<string, string> = {}
+  for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+    if (val === undefined || val === null) continue
+    if (!['string', 'number', 'boolean'].includes(typeof val)) throw new ToolInputError(`query.${k} must be a string`)
+    out[k] = String(val)
+  }
+  return out
+}
+
+async function gateway(method: HttpMethod, args: Args): Promise<Response> {
+  const path = str(args, 'path', { required: true, max: 300 })!
+  try {
+    const res = await callRoute(API_CATALOG, { method, path, query: queryArg(args), body: method === 'GET' ? undefined : args.body })
+    // Текст (или описание файла) отдаём с тем же статусом: ошибка маршрута остаётся ошибкой.
+    return new Response(await responseText(res), { status: res.status, headers: { 'content-type': 'application/json' } })
+  } catch (e) {
+    if (e instanceof GatewayInputError) throw new ToolInputError(e.message)
+    throw e
+  }
+}
+
+const gatewayLog = (method: unknown, path: unknown) => `${String(method ?? '')} ${String(path ?? '')}`.slice(0, 400)
+
+/**
+ * «שער» (решение владельца 08.12.2026): всё, что сотрудник может на экранах,
+ * он может и через Claude. Права проверяет сам маршрут (lib/mcp/gateway.ts).
+ */
+export const GATEWAY_TOOLS: readonly McpTool[] = [
+  {
+    name: 'system_map',
+    title: 'מפת המערכת',
+    description: 'Map of everything in the system that can be read or done (its internal API routes), for system_read and system_action. Without arguments: all areas and their routes. With "area" (e.g. "education", "persons", "finance") or "search": routes with descriptions. Use it when no dedicated tool fits.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        area: { type: 'string', description: 'Area name, the part after /api/ (e.g. "education").' },
+        search: { type: 'string', description: 'Word to look for in paths and descriptions.' },
+      },
+      additionalProperties: false,
+    },
+    write: false,
+    run: async args => Response.json(systemMap(API_CATALOG, str(args, 'area', { max: 100 }), str(args, 'search', { max: 100 }))),
+  },
+  {
+    name: 'system_read',
+    title: 'קריאה מהמערכת',
+    description: 'Read anything the employee can see on the system screens: GET on a route from system_map. Fill [bracket] parts of the path with real ids. The system checks the employee\'s permissions exactly as on the screen.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Route path from system_map with ids filled in, e.g. /api/education/journeys/<id>.' },
+        query: { type: 'object', description: 'Query parameters (strings), e.g. {"q": "Sara"}.', additionalProperties: { type: 'string' } },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+    write: false,
+    logDetail: args => gatewayLog('GET', args.path),
+    run: async args => gateway('GET', args),
+  },
+  {
+    name: 'system_action',
+    title: 'פעולה במערכת',
+    description: 'Do anything the employee can do on the system screens: create (POST), update (PUT/PATCH) or delete (DELETE) through a route from system_map. The system checks the employee\'s permissions exactly as on the screen. ALWAYS show the employee exactly what will change and get explicit confirmation first; deleting cannot be undone.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        method: { type: 'string', enum: ['POST', 'PUT', 'PATCH', 'DELETE'] },
+        path: { type: 'string', description: 'Route path from system_map with ids filled in.' },
+        query: { type: 'object', description: 'Query parameters (strings).', additionalProperties: { type: 'string' } },
+        body: { type: 'object', description: 'JSON body, as the screen sends it. Read the route first if unsure of the fields.' },
+      },
+      required: ['method', 'path'],
+      additionalProperties: false,
+    },
+    write: true,
+    destructive: true,
+    logDetail: args => gatewayLog(args.method, args.path),
+    run: async args => {
+      const m = str(args, 'method', { required: true, max: 10 })!.toUpperCase()
+      if (m !== 'POST' && m !== 'PUT' && m !== 'PATCH' && m !== 'DELETE') throw new ToolInputError('"method" must be POST, PUT, PATCH or DELETE')
+      if (args.body !== undefined && (typeof args.body !== 'object' || args.body === null)) throw new ToolInputError('"body" must be a JSON object or array')
+      return gateway(m, args)
+    },
+  },
+]
+
+/** Все действия чата: отдельные инструменты + «שער». */
+export const ALL_MCP_TOOLS: readonly McpTool[] = [...MCP_TOOLS, ...GATEWAY_TOOLS]
+
 /** Описание инструментов для tools/list (без внутренних полей). */
-export function toolList(tools: readonly McpTool[] = MCP_TOOLS) {
+export function toolList(tools: readonly McpTool[] = ALL_MCP_TOOLS) {
   return tools.map(t => ({
     name: t.name,
     title: t.title,
@@ -341,7 +605,7 @@ export function toolList(tools: readonly McpTool[] = MCP_TOOLS) {
     annotations: {
       title: t.title,
       readOnlyHint: !t.write,
-      destructiveHint: false,
+      destructiveHint: !!t.destructive,
       idempotentHint: !t.write,
       openWorldHint: false,
     },

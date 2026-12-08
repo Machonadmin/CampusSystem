@@ -5,6 +5,7 @@ import { requireEducationPrivilege, hasEducationPrivilege, getEducationPrivilege
 import { getHeadedUnitIds } from '@/lib/education/unit-access'
 import { getSession } from '@/lib/auth/session'
 import { isApiKeySession } from '@/lib/auth/jwt'
+import { inMcpGateway } from '@/lib/mcp/gateway'
 import { existingJourneyRows } from '@/lib/api-keys/no-overwrite'
 import { getLessonAccess, getEnrolledJourneyIds } from '@/lib/education/lesson-access'
 import { loadKodeshGroupIds, loadKodeshExemptions } from '@/lib/education/kodesh-exceptions'
@@ -277,7 +278,9 @@ export async function POST(request: NextRequest, props: { params: Promise<{ less
     }
 
     // «גשר»: ключ только добавляет — уже отмеченную студентку не перезаписывает.
-    if (isApiKeySession(current)) {
+    // Через «שער» חיבור Claude (system_action) — как на экране: можно исправить
+    // (решение владельца 08.12.2026, «אותן יכולות בדיוק כמו בהרשאות»).
+    if (isApiKeySession(current) && !inMcpGateway()) {
       const existing = await existingJourneyRows(
         sb as never, 'attendance', 'lesson_id', params.lessonId, effectiveEntries.map(e => e.journey_id!))
       if (existing.length > 0) {
