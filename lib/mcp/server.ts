@@ -18,6 +18,12 @@ const INSTRUCTIONS =
 export interface McpContext {
   /** Ключ без права добавления: пишущие действия отклоняются. */
   readOnly: boolean
+  /**
+   * Запись в журнал ключа, КАКОЕ действие вызвано (middleware видит только
+   * «POST /api/mcp»). false — записать не удалось: пишущее действие тогда не
+   * выполняем (как в middleware: без журнала изменений по ключу нет).
+   */
+  logTool?: (name: string, allowed: boolean) => Promise<boolean>
 }
 
 type Id = string | number | null
@@ -37,8 +43,13 @@ async function callTool(params: unknown, ctx: McpContext, tools: readonly McpToo
   const p = (params ?? {}) as { name?: unknown; arguments?: unknown }
   const tool = typeof p.name === 'string' ? tools.find(t => t.name === p.name) : undefined
   if (!tool) return null
-  if (tool.write && ctx.readOnly) {
+  const allowed = !(tool.write && ctx.readOnly)
+  const logged = ctx.logTool ? await ctx.logTool(tool.name, allowed) : true
+  if (!allowed) {
     return textResult('This access key is read-only: adding data is not allowed.', true)
+  }
+  if (!logged && tool.write) {
+    return textResult('The system log is unavailable right now, so nothing was added. Try again later.', true)
   }
   const args = (p.arguments && typeof p.arguments === 'object' && !Array.isArray(p.arguments))
     ? p.arguments as Record<string, unknown>

@@ -3,6 +3,7 @@ import { getSession } from '@/lib/auth/session'
 import { isApiKeySession } from '@/lib/auth/jwt'
 import { handleMcpBody } from '@/lib/mcp/server'
 import { mcpWwwAuthenticate, publicOrigin } from '@/lib/oauth/core'
+import { createServerClient } from '@/lib/supabase/server'
 
 /**
  * POST /api/mcp — MCP-сервер «חיבור ל-Claude» (Streamable HTTP, только JSON).
@@ -34,7 +35,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, { status: 400 })
   }
 
-  const result = await handleMcpBody(body, { readOnly: !!session.read_only })
+  const keyId = session.api_key_id!
+  // Журнал ключа: какое действие вызвал Claude (строка вида /api/mcp/tools/<имя>).
+  const logTool = async (name: string, allowed: boolean): Promise<boolean> => {
+    try {
+      const sb = createServerClient()
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (sb as any).from('api_key_requests').insert({
+        key_id: keyId, method: 'POST', path: `/api/mcp/tools/${name}`.slice(0, 500), allowed,
+      })
+      return !error
+    } catch {
+      return false
+    }
+  }
+
+  const result = await handleMcpBody(body, { readOnly: !!session.read_only, logTool })
   if (result === null) return new NextResponse(null, { status: 202 })
   return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } })
 }

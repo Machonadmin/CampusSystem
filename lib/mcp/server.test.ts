@@ -84,4 +84,19 @@ describe('MCP protocol', () => {
     expect(r.result.content[0].text.length).toBeLessThan(100_200)
     expect(r.result.content[0].text).toContain('truncated')
   })
+
+  it('logs which tool was called; without a log nothing is added', async () => {
+    const seen: [string, boolean][] = []
+    const ok = { readOnly: false, logTool: async (n: string, a: boolean) => { seen.push([n, a]); return true } }
+    await call('read_it', ok)
+    await call('add_it', { ...ok, readOnly: true })
+    expect(seen).toEqual([['read_it', true], ['add_it', false]])
+
+    const broken = { readOnly: false, logTool: async () => false }
+    const r = await call('read_it', broken) as { result: { isError: boolean } }
+    expect(r.result.isError).toBe(false)
+    const w = await call('add_it', broken) as { result: { isError: boolean; content: { text: string }[] } }
+    expect(w.result.isError).toBe(true)
+    expect(w.result.content[0].text).toContain('nothing was added')
+  })
 })
