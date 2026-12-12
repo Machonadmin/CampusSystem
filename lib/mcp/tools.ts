@@ -595,6 +595,9 @@ export const GATEWAY_TOOLS: readonly McpTool[] = [
 /** Все действия чата: отдельные инструменты + «שער». */
 export const ALL_MCP_TOOLS: readonly McpTool[] = [...MCP_TOOLS, ...GATEWAY_TOOLS]
 
+/** Адрес «только чтение» (/api/mcp/read): ни одного пишущего действия. */
+export const READ_ONLY_MCP_TOOLS: readonly McpTool[] = ALL_MCP_TOOLS.filter(t => !t.write)
+
 /** Описание инструментов для tools/list (без внутренних полей). */
 export function toolList(tools: readonly McpTool[] = ALL_MCP_TOOLS) {
   return tools.map(t => ({

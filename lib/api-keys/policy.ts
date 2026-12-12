@@ -73,6 +73,8 @@ const API_KEY_FORBIDDEN_PREFIXES = [
 
 /** MCP-сервер «חיבור ל-Claude»: сам решает, что можно (lib/mcp/tools.ts). */
 export const MCP_ENDPOINT = '/api/mcp'
+/** То же, только чтение (ChatGPT на Plus/Pro): app/api/mcp/read. */
+export const MCP_READ_ENDPOINT = '/api/mcp/read'
 
 export type ApiKeyDecision =
   | { ok: true }
@@ -87,7 +89,7 @@ export function apiKeyRequestDecision(method: string, pathname: string, canWrite
   if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return { ok: true }
   // MCP работает POST'ом и для чтения. Что из этого пишет, решает сам MCP-сервер:
   // пишущие действия — только у ключа с добавлением, и только добавление.
-  if (m === 'POST' && pathname === MCP_ENDPOINT) return { ok: true }
+  if (m === 'POST' && (pathname === MCP_ENDPOINT || pathname === MCP_READ_ENDPOINT)) return { ok: true }
   if (m === 'DELETE') return { ok: false, reason: 'delete_forbidden' }
   if (!canWrite) return { ok: false, reason: 'read_only' }
   if (m === 'POST' && API_KEY_CREATE_ROUTES.some(re => re.test(pathname))) return { ok: true }

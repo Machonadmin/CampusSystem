@@ -5,7 +5,7 @@ import { PROTECTED_MODULE_CODES, moduleCodeFromSegment } from '@/lib/modules/reg
 import { todayISO } from '@/lib/dates'
 import { parseApiKey } from '@/lib/api-keys/policy'
 import { handleApiKeyRequest } from '@/lib/api-keys/middleware'
-import { MCP_PATH, mcpWwwAuthenticate, publicOrigin } from '@/lib/oauth/core'
+import { isMcpPath, mcpWwwAuthenticate, publicOrigin } from '@/lib/oauth/core'
 import { seatsFromRows, structurePrivilegeRows, type SeatRow } from '@/lib/permissions/structure-rules'
 
 const PUBLIC_API_PREFIXES = ['/api/auth/', '/api/dev-login', '/api/public/', '/api/portal/login', '/api/cron/', '/api/agent/', '/api/oauth/']
@@ -129,9 +129,9 @@ export async function middleware(request: NextRequest) {
     if (apiKey) return handleApiKeyRequest(request, apiKey)
     // «חיבור ל-Claude»: MCP — только по ключу. Без ключа — 401 с адресом
     // метаданных OAuth, с него Claude начинает вход сотрудника.
-    if (pathname === MCP_PATH) {
+    if (isMcpPath(pathname)) {
       return NextResponse.json({ error: 'unauthorized' }, {
-        status: 401, headers: { 'WWW-Authenticate': mcpWwwAuthenticate(publicOrigin(request)) },
+        status: 401, headers: { 'WWW-Authenticate': mcpWwwAuthenticate(publicOrigin(request), pathname) },
       })
     }
   }

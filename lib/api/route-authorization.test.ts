@@ -88,6 +88,11 @@ const STRONG_GUARD = [
  * исключение»).
  */
 const EXCEPTIONS: Record<string, string> = {
+  // MCP («חיבור לעוזר AI»): проверка сессии ключа — в общем обработчике
+  // lib/mcp/http.ts (handleMcpPost: getSession + isApiKeySession), каждое
+  // действие идёт через маршрут системы со своей авторизацией.
+  'mcp/route.ts': 'handleMcpPost (lib/mcp/http.ts): getSession + isApiKeySession',
+  'mcp/read/route.ts': 'handleMcpPost (lib/mcp/http.ts): getSession + isApiKeySession, только чтение',
   // Тонкие прокси: делегируют обработчикам /education/journeys(/[id]), которые и
   // выполняют авторизацию. Помечены DEPRECATED, удалятся в Part 2 миграции.
   'education/students/route.ts': 'proxy → /education/journeys handler (authz внутри него)',

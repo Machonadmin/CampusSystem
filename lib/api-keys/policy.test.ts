@@ -79,4 +79,11 @@ describe('ключи «גשר»: что разрешено ключу', () => {
     expect(apiKeyRequestDecision('POST', '/api/mcp/x', true)).toEqual({ ok: false, reason: 'not_allowed_for_key' })
     expect(apiKeyRequestDecision('POST', '/api/oauth-consent', true)).toEqual({ ok: false, reason: 'forbidden_route' })
   })
+
+  it('адрес «только чтение» для ChatGPT: POST любым ключом, без DELETE', () => {
+    expect(apiKeyRequestDecision('POST', '/api/mcp/read', false)).toEqual({ ok: true })
+    expect(apiKeyRequestDecision('POST', '/api/mcp/read', true)).toEqual({ ok: true })
+    expect(apiKeyRequestDecision('DELETE', '/api/mcp/read', true)).toEqual({ ok: false, reason: 'delete_forbidden' })
+    expect(apiKeyRequestDecision('POST', '/api/mcp/read/x', true)).toEqual({ ok: false, reason: 'not_allowed_for_key' })
+  })
 })
