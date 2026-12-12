@@ -16,6 +16,13 @@ const INSTRUCTIONS =
   + 'Login, passwords, access keys and connections are not available here. '
   + 'Before adding, changing or deleting anything, show the employee exactly what you are about to do and ask for confirmation. Deleting cannot be undone.'
 
+/** Адрес «только чтение» (/api/mcp/read): пишущих действий в списке нет. */
+const READ_ONLY_INSTRUCTIONS =
+  'CampusSystem: the college management system. This connection is READ-ONLY: you act as the signed-in employee and can see exactly what they see on the system screens, '
+  + 'but nothing can be added, changed or deleted here. Prefer the dedicated tools (lessons, groups, students, attendance, grades, notes, evaluations, tracks); '
+  + 'for anything else, find the route with system_map and read it with system_read. A 403 means the employee is not allowed to see it. '
+  + 'If the employee wants to change data, tell them to do it on the system screens.'
+
 export interface McpContext {
   /** Ключ без права добавления: пишущие действия отклоняются. */
   readOnly: boolean
@@ -95,7 +102,7 @@ export async function handleMcpMessage(
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'campus-system', title: 'CampusSystem', version: '1.0.0' },
-        instructions: INSTRUCTIONS,
+        instructions: tools.some(t => t.write) ? INSTRUCTIONS : READ_ONLY_INSTRUCTIONS,
       })
     }
     case 'ping':

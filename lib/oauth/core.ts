@@ -20,6 +20,17 @@ export const AUTH_CODE_TTL_S = 10 * 60             // код входа — 10 �
 export const MCP_PATH = '/api/mcp'
 
 /**
+ * Тот же MCP-сервер, но только действия чтения (решение владельца 12.12.2026):
+ * ChatGPT на личных подписках (Plus/Pro) не принимает подключение, которое
+ * умеет менять данные. По этому адресу ничего записать нельзя.
+ */
+export const MCP_READ_PATH = '/api/mcp/read'
+
+export function isMcpPath(pathname: string): boolean {
+  return pathname === MCP_PATH || pathname === MCP_READ_PATH
+}
+
+/**
  * Куда разрешено возвращать код входа. Только сами ИИ-помощники:
  *  • Claude — веб/десктоп/телефон (claude.ai, claude.com) и Claude Code на этом
  *    же компьютере (localhost, порт любой, путь /callback);
@@ -118,9 +129,9 @@ export function authorizationServerMetadata(origin: string) {
 }
 
 /** RFC 9728: метаданные защищённого ресурса (MCP-сервера). */
-export function protectedResourceMetadata(origin: string) {
+export function protectedResourceMetadata(origin: string, path: string = MCP_PATH) {
   return {
-    resource: `${origin}${MCP_PATH}`,
+    resource: `${origin}${path === MCP_READ_PATH ? MCP_READ_PATH : MCP_PATH}`,
     authorization_servers: [origin],
     scopes_supported: [OAUTH_SCOPE],
     bearer_methods_supported: ['header'],
@@ -129,6 +140,7 @@ export function protectedResourceMetadata(origin: string) {
 }
 
 /** Заголовок 401 для MCP: где искать метаданные (с него Claude начинает вход). */
-export function mcpWwwAuthenticate(origin: string): string {
-  return `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource", scope="${OAUTH_SCOPE}"`
+export function mcpWwwAuthenticate(origin: string, path: string = MCP_PATH): string {
+  const suffix = path === MCP_READ_PATH ? MCP_READ_PATH : ''
+  return `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource${suffix}", scope="${OAUTH_SCOPE}"`
 }

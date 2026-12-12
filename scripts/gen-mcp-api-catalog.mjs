@@ -51,7 +51,7 @@ export function buildCatalogSource() {
     return { path: '/' + dir, methods: methodsOf(src), summary: summaryOf(src), importPath: `@/app/${dir}/route` }
   })
     // Сам MCP в карту не кладём: иначе цикл импорта (mcp → tools → карта → mcp).
-    .filter(r => r.methods.length > 0 && r.path !== '/api/mcp')
+    .filter(r => r.methods.length > 0 && r.path !== '/api/mcp' && !r.path.startsWith('/api/mcp/'))
 
   const lines = [
     '// Сгенерировано scripts/gen-mcp-api-catalog.mjs — не редактировать вручную.',

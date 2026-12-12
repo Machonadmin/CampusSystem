@@ -1,0 +1,58 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { getSession } from '@/lib/auth/session'
+import { isApiKeySession } from '@/lib/auth/jwt'
+import { handleMcpBody } from '@/lib/mcp/server'
+import type { McpTool } from '@/lib/mcp/tools'
+import { mcpWwwAuthenticate, publicOrigin } from '@/lib/oauth/core'
+import { createServerClient } from '@/lib/supabase/server'
+
+/**
+ * Общая обработка POST для /api/mcp и /api/mcp/read. Сюда доходит только запрос
+ * с ключом (csk_…): middleware проверил ключ, записал его в журнал и подложил
+ * сессию сотрудника. Здесь та же проверка ещё раз — на случай, если запрос
+ * пришёл с обычной cookie браузера.
+ */
+export interface McpEndpoint {
+  tools: readonly McpTool[]
+  /** true — адрес «только чтение»: пишущие действия отклоняются в любом случае. */
+  readOnly: boolean
+}
+
+function unauthorized(request: NextRequest) {
+  return NextResponse.json(
+    { error: 'unauthorized' },
+    { status: 401, headers: { 'WWW-Authenticate': mcpWwwAuthenticate(publicOrigin(request), request.nextUrl.pathname) } },
+  )
+}
+
+export async function handleMcpPost(request: NextRequest, endpoint: McpEndpoint): Promise<NextResponse> {
+  const session = await getSession()
+  if (!session || !isApiKeySession(session)) return unauthorized(request)
+
+  let body: unknown
+  try {
+    body = await request.json()
+  } catch {
+    return NextResponse.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, { status: 400 })
+  }
+
+  const keyId = session.api_key_id!
+  // Журнал ключа: какое действие вызвал Claude (строка вида /api/mcp/tools/<имя>).
+  const logTool = async (name: string, allowed: boolean, detail?: string): Promise<boolean> => {
+    try {
+      const sb = createServerClient()
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (sb as any).from('api_key_requests').insert({
+        key_id: keyId, method: 'POST', path: `/api/mcp/tools/${name}${detail ? ` ${detail}` : ''}`.slice(0, 500), allowed,
+      })
+      return !error
+    } catch {
+      return false
+    }
+  }
+
+  const result = await handleMcpBody(body, { readOnly: endpoint.readOnly || !!session.read_only, logTool }, endpoint.tools)
+  if (result === null) return new NextResponse(null, { status: 202 })
+  return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } })
+}
+

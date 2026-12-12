@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ALL_MCP_TOOLS, MCP_TOOLS, compactStudents, compactTrackStudents, toolList } from './tools'
+import { ALL_MCP_TOOLS, MCP_TOOLS, READ_ONLY_MCP_TOOLS, compactStudents, compactTrackStudents, toolList } from './tools'
 
 describe('MCP tools', () => {
   it('every tool has a title and annotations; destructive ones are marked', () => {
@@ -81,5 +81,12 @@ describe('MCP tools', () => {
       journey_id: 'b', full_name: 'Rivka Cohen', hebrew_name: 'רבקה כהן', status: 'student', group: null, department: null,
     })
     expect(compactStudents(rows, undefined, 1)).toMatchObject({ total: 2, shown: 1 })
+  })
+
+  it('read-only address has no writing tool, but keeps all reading ones', () => {
+    expect(READ_ONLY_MCP_TOOLS.some(t => t.write)).toBe(false)
+    expect(READ_ONLY_MCP_TOOLS.length).toBe(ALL_MCP_TOOLS.filter(t => !t.write).length)
+    expect(READ_ONLY_MCP_TOOLS.map(t => t.name)).not.toContain('system_action')
+    expect(READ_ONLY_MCP_TOOLS.map(t => t.name)).toContain('system_read')
   })
 })

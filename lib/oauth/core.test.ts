@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   isAllowedRedirectUri, assistantForRedirect, redirectMatches, pkceMatches, authorizationServerMetadata,
-  protectedResourceMetadata, mcpWwwAuthenticate, publicOrigin, newAccessToken,
+  protectedResourceMetadata, mcpWwwAuthenticate, publicOrigin, newAccessToken, isMcpPath,
 } from './core'
 import { parseApiKey } from '@/lib/api-keys/policy'
 
@@ -83,5 +83,17 @@ describe('metadata', () => {
   it('access token is a regular bridge key', () => {
     const tok = newAccessToken()
     expect(parseApiKey(`Bearer ${tok}`)).toBe(tok)
+  })
+
+  it('read-only MCP address has its own resource and metadata URL', () => {
+    expect(isMcpPath('/api/mcp')).toBe(true)
+    expect(isMcpPath('/api/mcp/read')).toBe(true)
+    expect(isMcpPath('/api/mcp/other')).toBe(false)
+    expect(protectedResourceMetadata('https://campus.example', '/api/mcp/read').resource).toBe('https://campus.example/api/mcp/read')
+    expect(protectedResourceMetadata('https://campus.example', '/evil').resource).toBe('https://campus.example/api/mcp')
+    expect(mcpWwwAuthenticate('https://campus.example', '/api/mcp/read'))
+      .toBe('Bearer resource_metadata="https://campus.example/.well-known/oauth-protected-resource/api/mcp/read", scope="campus"')
+    expect(mcpWwwAuthenticate('https://campus.example', '/api/mcp'))
+      .toBe('Bearer resource_metadata="https://campus.example/.well-known/oauth-protected-resource", scope="campus"')
   })
 })
