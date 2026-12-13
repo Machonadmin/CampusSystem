@@ -1,5 +1,6 @@
 import type { SessionPayload } from '@/lib/auth/jwt'
 import { createServerClient } from '@/lib/supabase/server'
+import { storageBucket } from '@/lib/storage/bucket'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { todayISO } from '@/lib/dates'
 import { firstPhone } from '@/lib/persons/phone'
@@ -243,7 +244,7 @@ export async function attachPhotos(sb: SB, list: ContactOut[], withStudentDocs: 
     }
   }
   if (paths.size > 0) {
-    const { data: signed, error } = await sb.storage.from(DOCUMENTS_BUCKET).createSignedUrls([...paths.values()], CONTACT_PHOTO_TTL)
+    const { data: signed, error } = await storageBucket(sb, DOCUMENTS_BUCKET).createSignedUrls([...paths.values()], CONTACT_PHOTO_TTL)
     if (error) throw error
     const byPath = new Map((signed ?? []).map(s => [s.path, s.signedUrl ?? null]))
     for (const c of list) {

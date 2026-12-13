@@ -13,7 +13,9 @@ const CSP_DIRECTIVES = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.sentry.io https://*.supabase.co https://vercel.live",
+  // При STORAGE_BACKEND=s3 (Yandex Object Storage, lib/storage/bucket.ts)
+  // подписанные ссылки на файлы ведут на storage.yandexcloud.net.
+  `connect-src 'self' https://*.sentry.io https://*.supabase.co https://vercel.live${process.env.STORAGE_BACKEND === 's3' ? ' https://storage.yandexcloud.net' : ''}`,
   "media-src 'self' blob: https:",
   "frame-src 'self' https://vercel.live",
   "worker-src 'self' blob:",

@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import { createServerClient } from '@/lib/supabase/server'
+import { storageBucket } from '@/lib/storage/bucket'
 import { DOCUMENTS_BUCKET } from '@/lib/documents/storage'
 
 // ─── Хранилище изображений рукописных подписей ──────────────────────────────
@@ -35,7 +36,7 @@ export async function uploadSignatureImage(stageInstanceId: string, file: File):
   const sb = createServerClient()
   const path = `${signatureFolder(stageInstanceId)}/${randomUUID()}.png`
   const buffer = Buffer.from(await file.arrayBuffer())
-  const { error } = await sb.storage.from(DOCUMENTS_BUCKET).upload(path, buffer, {
+  const { error } = await storageBucket(sb, DOCUMENTS_BUCKET).upload(path, buffer, {
     contentType: 'image/png',
     upsert: false,
   })
@@ -63,7 +64,7 @@ export async function uploadFinanceSignatureImage(journeyId: string, file: File)
   const sb = createServerClient()
   const path = `${financeSignatureFolder(journeyId)}/${randomUUID()}.png`
   const buffer = Buffer.from(await file.arrayBuffer())
-  const { error } = await sb.storage.from(DOCUMENTS_BUCKET).upload(path, buffer, {
+  const { error } = await storageBucket(sb, DOCUMENTS_BUCKET).upload(path, buffer, {
     contentType: 'image/png',
     upsert: false,
   })
@@ -75,7 +76,7 @@ export async function financeSignatureImageExists(journeyId: string, path: strin
   if (!isValidFinanceSignaturePath(path, journeyId)) return false
   const sb = createServerClient()
   const fileName = path.split('/').pop()
-  const { data, error } = await sb.storage.from(DOCUMENTS_BUCKET).list(financeSignatureFolder(journeyId), { search: fileName })
+  const { data, error } = await storageBucket(sb, DOCUMENTS_BUCKET).list(financeSignatureFolder(journeyId), { search: fileName })
   if (error || !data) return false
   return data.some(o => o.name === fileName)
 }
@@ -89,7 +90,7 @@ export async function signatureImageUrls(paths: string[], expiresInSeconds = 600
   const unique = [...new Set(paths.filter(p => typeof p === 'string' && p.startsWith(`${SIG_PREFIX}/`)))]
   if (unique.length === 0) return out
   const sb = createServerClient()
-  const { data, error } = await sb.storage.from(DOCUMENTS_BUCKET).createSignedUrls(unique, expiresInSeconds)
+  const { data, error } = await storageBucket(sb, DOCUMENTS_BUCKET).createSignedUrls(unique, expiresInSeconds)
   if (error || !data) return out
   for (const row of data) {
     if (row.path && row.signedUrl && !row.error) out.set(row.path, row.signedUrl)
@@ -105,7 +106,7 @@ export async function signatureImageExists(stageInstanceId: string, path: string
   if (!isValidSignaturePath(path, stageInstanceId)) return false
   const sb = createServerClient()
   const fileName = path.split('/').pop()
-  const { data, error } = await sb.storage.from(DOCUMENTS_BUCKET).list(signatureFolder(stageInstanceId))
+  const { data, error } = await storageBucket(sb, DOCUMENTS_BUCKET).list(signatureFolder(stageInstanceId))
   if (error || !data) return false
   return data.some(o => o.name === fileName)
 }

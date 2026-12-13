@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import { createServerClient } from '@/lib/supabase/server'
+import { storageBucket } from '@/lib/storage/bucket'
 
 // ─── Хранилище файлов документов (Supabase Storage) ─────────────────────────
 //
@@ -51,7 +52,7 @@ export async function uploadDocument(journeyId: string, file: File): Promise<Upl
   const path = `journeys/${journeyId}/${randomUUID()}-${safeName}`
   const buffer = Buffer.from(await file.arrayBuffer())
 
-  const { error } = await sb.storage.from(DOCUMENTS_BUCKET).upload(path, buffer, {
+  const { error } = await storageBucket(sb, DOCUMENTS_BUCKET).upload(path, buffer, {
     contentType: mime,
     upsert: false,
   })
@@ -65,8 +66,7 @@ export async function uploadDocument(journeyId: string, file: File): Promise<Upl
 /** Свежая подписанная ссылка (по умолчанию 5 минут) для просмотра/скачивания. */
 export async function getSignedUrl(storagePath: string, expiresInSeconds = 300): Promise<string> {
   const sb = createServerClient()
-  const { data, error } = await sb.storage
-    .from(DOCUMENTS_BUCKET)
+  const { data, error } = await storageBucket(sb, DOCUMENTS_BUCKET)
     .createSignedUrl(storagePath, expiresInSeconds)
   if (error || !data?.signedUrl) {
     throw Object.assign(new Error(error?.message ?? 'signed url error'), { status: 500 })

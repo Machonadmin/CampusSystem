@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { apiError } from '@/lib/i18n/api-errors'
 import { createServerClient } from '@/lib/supabase/server'
+import { storageBucket } from '@/lib/storage/bucket'
 import { requireModuleUser } from '@/lib/modules/personal-access'
 import { errorResponse } from '@/lib/api/handler'
 import { DOCUMENTS_BUCKET, MAX_UPLOAD_BYTES, isAllowedMime, sanitizeFileName } from '@/lib/documents/storage'
@@ -28,7 +29,7 @@ export async function POST(request: NextRequest, props: { params: Promise<{ id: 
 
     const safeName = sanitizeFileName(file.name)
     const path = `appointments/${id}/${randomUUID()}-${safeName}`
-    const { error: upErr } = await sb.storage.from(DOCUMENTS_BUCKET).upload(path, Buffer.from(await file.arrayBuffer()), {
+    const { error: upErr } = await storageBucket(sb, DOCUMENTS_BUCKET).upload(path, Buffer.from(await file.arrayBuffer()), {
       contentType: file.type, upsert: false,
     })
     if (upErr) throw Object.assign(new Error(upErr.message), { status: 500 })

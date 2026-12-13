@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { apiError } from '@/lib/i18n/api-errors'
 import { createServerClient } from '@/lib/supabase/server'
+import { storageBucket } from '@/lib/storage/bucket'
 import { requireModuleUser } from '@/lib/modules/personal-access'
 import { errorResponse } from '@/lib/api/handler'
 import { DOCUMENTS_BUCKET } from '@/lib/documents/storage'
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest, props: Params) {
 
     const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'
     const path = `address-book/${g.kind}/${g.id}/${randomUUID()}.${ext}`
-    const { error: upErr } = await g.sb.storage.from(DOCUMENTS_BUCKET).upload(path, Buffer.from(await file.arrayBuffer()), {
+    const { error: upErr } = await storageBucket(g.sb, DOCUMENTS_BUCKET).upload(path, Buffer.from(await file.arrayBuffer()), {
       contentType: file.type, upsert: false,
     })
     if (upErr) throw Object.assign(new Error(upErr.message), { status: 500 })
@@ -57,7 +58,7 @@ export async function POST(request: NextRequest, props: Params) {
     }, { onConflict: 'kind,ref_id' })
     if (error) throw error
     if (g.oldPath) {
-      const { error: sErr } = await g.sb.storage.from(DOCUMENTS_BUCKET).remove([g.oldPath])
+      const { error: sErr } = await storageBucket(g.sb, DOCUMENTS_BUCKET).remove([g.oldPath])
       if (sErr) console.error('[contacts] old photo remove:', sErr)
     }
     return NextResponse.json({ ok: true }, { status: 201 })
@@ -73,7 +74,7 @@ export async function DELETE(_req: NextRequest, props: Params) {
     if (!g.oldPath) return NextResponse.json({ ok: true })
     const { error } = await db(g.sb).from('address_book_photos').delete().eq('kind', g.kind).eq('ref_id', g.id)
     if (error) throw error
-    const { error: sErr } = await g.sb.storage.from(DOCUMENTS_BUCKET).remove([g.oldPath])
+    const { error: sErr } = await storageBucket(g.sb, DOCUMENTS_BUCKET).remove([g.oldPath])
     if (sErr) console.error('[contacts] photo remove:', sErr)
     return NextResponse.json({ ok: true })
   } catch (err) {

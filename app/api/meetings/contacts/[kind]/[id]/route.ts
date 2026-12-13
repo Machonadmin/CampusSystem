@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { apiError } from '@/lib/i18n/api-errors'
 import { createServerClient } from '@/lib/supabase/server'
+import { storageBucket } from '@/lib/storage/bucket'
 import { requireModuleUser } from '@/lib/modules/personal-access'
 import { errorResponse } from '@/lib/api/handler'
 import { db, personNames } from '@/lib/meetings/access'
@@ -182,7 +183,7 @@ export async function DELETE(_req: NextRequest, props: Params) {
     if (ph) {
       const { error: pErr } = await db(sb).from('address_book_photos').delete().eq('kind', 'private').eq('ref_id', id)
       if (pErr) console.error('[contacts] photo row:', pErr)
-      const { error: sErr } = await sb.storage.from(DOCUMENTS_BUCKET).remove([(ph as { storage_path: string }).storage_path])
+      const { error: sErr } = await storageBucket(sb, DOCUMENTS_BUCKET).remove([(ph as { storage_path: string }).storage_path])
       if (sErr) console.error('[contacts] storage remove:', sErr)
     }
     return NextResponse.json({ ok: true })

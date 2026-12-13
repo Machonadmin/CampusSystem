@@ -1,4 +1,5 @@
 import { createServerClient } from '@/lib/supabase/server'
+import { storageBucket } from '@/lib/storage/bucket'
 import { DOCUMENTS_BUCKET } from '@/lib/documents/storage'
 import {
   PHOTO_DOC_TYPE, PHOTO_URL_TTL_SECONDS, pickLatestPhotoPaths,
@@ -33,8 +34,7 @@ export async function loadProfilePhotoUrls(personIds: readonly string[]): Promis
   const paths = pickLatestPhotoPaths(owned, (docs ?? []) as PhotoDoc[])
   if (paths.size === 0) return {}
 
-  const { data: signed, error: sErr } = await sb.storage
-    .from(DOCUMENTS_BUCKET)
+  const { data: signed, error: sErr } = await storageBucket(sb, DOCUMENTS_BUCKET)
     .createSignedUrls([...paths.values()], PHOTO_URL_TTL_SECONDS)
   if (sErr) throw sErr
   const urlByPath = new Map((signed ?? []).map(s => [s.path, s.signedUrl ?? null]))

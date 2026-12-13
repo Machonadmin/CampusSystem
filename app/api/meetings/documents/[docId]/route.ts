@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { apiError } from '@/lib/i18n/api-errors'
 import { createServerClient } from '@/lib/supabase/server'
+import { storageBucket } from '@/lib/storage/bucket'
 import { requireModuleUser } from '@/lib/modules/personal-access'
 import { errorResponse } from '@/lib/api/handler'
 import { DOCUMENTS_BUCKET, getSignedUrl } from '@/lib/documents/storage'
@@ -40,7 +41,7 @@ export async function DELETE(_req: NextRequest, props: { params: Promise<{ docId
     if ('err' in g) return g.err
     const { error } = await db(g.sb).from('appointment_documents').delete().eq('id', g.doc.id)
     if (error) throw error
-    const { error: sErr } = await g.sb.storage.from(DOCUMENTS_BUCKET).remove([g.doc.storage_path])
+    const { error: sErr } = await storageBucket(g.sb, DOCUMENTS_BUCKET).remove([g.doc.storage_path])
     if (sErr) console.error('[meetings] storage remove:', sErr)
     return NextResponse.json({ ok: true })
   } catch (err) {

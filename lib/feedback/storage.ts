@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import { createServerClient } from '@/lib/supabase/server'
+import { storageBucket } from '@/lib/storage/bucket'
 
 // ─── Скриншоты замечаний (Supabase Storage) ──────────────────────────────────
 //
@@ -24,7 +25,7 @@ export async function uploadScreenshot(personId: string, file: File): Promise<St
   const mime = file.type
   const path = `reports/${personId}/${randomUUID()}.${EXT[mime] ?? 'img'}`
   const buffer = Buffer.from(await file.arrayBuffer())
-  const { error } = await sb.storage.from(FEEDBACK_BUCKET).upload(path, buffer, {
+  const { error } = await storageBucket(sb, FEEDBACK_BUCKET).upload(path, buffer, {
     contentType: mime,
     upsert: false,
   })
@@ -37,7 +38,7 @@ export async function uploadScreenshot(personId: string, file: File): Promise<St
 export async function removeScreenshots(paths: string[]): Promise<void> {
   if (paths.length === 0) return
   try {
-    const { error: _err } = await createServerClient().storage.from(FEEDBACK_BUCKET).remove(paths)
+    const { error: _err } = await storageBucket(createServerClient(), FEEDBACK_BUCKET).remove(paths)
   } catch { /* файл-сирота не страшен */ }
 }
 
@@ -48,8 +49,7 @@ export async function signScreenshots(
 ): Promise<Array<StoredScreenshot & { url: string | null }>> {
   if (shots.length === 0) return []
   const sb = createServerClient()
-  const { data } = await sb.storage
-    .from(FEEDBACK_BUCKET)
+  const { data } = await storageBucket(sb, FEEDBACK_BUCKET)
     .createSignedUrls(shots.map(s => s.path), expiresInSeconds)
   const byPath = new Map((data ?? []).map(d => [d.path, d.signedUrl ?? null]))
   return shots.map(s => ({ ...s, url: byPath.get(s.path) ?? null }))
@@ -61,7 +61,7 @@ export async function signScreenshots(
  * ссылки он открыть не может, а через сайт — может. Бросает { status } при ошибке.
  */
 export async function downloadScreenshot(path: string): Promise<Blob> {
-  const { data, error } = await createServerClient().storage.from(FEEDBACK_BUCKET).download(path)
+  const { data, error } = await storageBucket(createServerClient(), FEEDBACK_BUCKET).download(path)
   if (error || !data) throw Object.assign(new Error(error?.message ?? 'download failed'), { status: 500 })
   return data
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import { createServerClient } from '@/lib/supabase/server'
+import { storageBucket } from '@/lib/storage/bucket'
 import { DOCUMENTS_BUCKET, sanitizeFileName } from '@/lib/documents/storage'
 
 // ─── Файлы מטלות להגשה ───────────────────────────────────────────────────────
@@ -43,7 +44,7 @@ export async function uploadSubmission(assessmentId: string, journeyId: string, 
   const mime = file.type || 'application/octet-stream'
   const path = `submissions/${assessmentId}/${journeyId}/${randomUUID()}-${safeName}`
   const buffer = Buffer.from(await file.arrayBuffer())
-  const { error } = await sb.storage.from(DOCUMENTS_BUCKET).upload(path, buffer, { contentType: mime, upsert: false })
+  const { error } = await storageBucket(sb, DOCUMENTS_BUCKET).upload(path, buffer, { contentType: mime, upsert: false })
   if (error) throw Object.assign(new Error(error.message), { status: 500 })
   return { storage_path: path, file_name: safeName, mime_type: mime, size_bytes: file.size }
 }
@@ -52,7 +53,7 @@ export async function uploadSubmission(assessmentId: string, journeyId: string, 
 export async function removeSubmissionFile(storagePath: string): Promise<void> {
   try {
     const sb = createServerClient()
-    const { error: _err } = await sb.storage.from(DOCUMENTS_BUCKET).remove([storagePath])
+    const { error: _err } = await storageBucket(sb, DOCUMENTS_BUCKET).remove([storagePath])
   } catch {
     /* файл-сирота не критичен */
   }
